@@ -65,6 +65,21 @@ export function detectDeviceLabel(): string {
   return 'Navegador Web';
 }
 
+export function buildPersonalSupplyLink(accessToken?: string | null): string {
+  if (!accessToken || typeof window === 'undefined') return '';
+  return `${window.location.origin}/?insumos=${encodeURIComponent(accessToken)}`;
+}
+
+export function extractPersonalLinkTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchParams = new URLSearchParams(window.location.search || '');
+  const qToken = searchParams.get('insumos');
+  if (qToken && qToken.trim()) return qToken.trim();
+  const hash = window.location.hash || '';
+  const match = /insumos-link=([a-zA-Z0-9_-]+)/i.exec(hash);
+  return match ? match[1] : null;
+}
+
 export const authService = {
   login: async (emailInput: string, passwordInput: string): Promise<AuthUser> => {
     const cleanEmail = (emailInput || '').trim().toLowerCase();
@@ -82,6 +97,44 @@ export const authService = {
 
     if (!data || !data.user || !data.session_token) {
       throw new Error('Resposta inválida do servidor de autenticação.');
+    }
+
+    const u = data.user;
+    const perms: SupplyPermissions = u.is_owner
+      ? DEFAULT_OWNER_PERMISSIONS
+      : { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...(data.permissions || {}) };
+
+    const authUser: AuthUser = {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      phone: u.phone,
+      role_title: u.role_title || (u.is_owner ? 'Proprietário' : 'Funcionário'),
+      is_owner: Boolean(u.is_owner),
+      can_access_financial: Boolean(u.is_owner || u.can_access_financial),
+      account_status: u.account_status || 'active',
+      avatarLetter: (u.name || 'U').charAt(0).toUpperCase(),
+      loggedAt: new Date().toISOString(),
+      session_token: data.session_token,
+      permissions: perms
+    };
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(authUser));
+    return authUser;
+  },
+
+  loginByPersonalLink: async (accessToken: string): Promise<AuthUser> => {
+    const { data, error } = await supabase.rpc('system_login_by_link', {
+      p_access_token: accessToken.trim(),
+      p_device_label: `${detectDeviceLabel()} • Link Individual`
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Link individual inválido ou expirado.');
+    }
+
+    if (!data || !data.user || !data.session_token) {
+      throw new Error('Falha ao autenticar pelo link individual.');
     }
 
     const u = data.user;

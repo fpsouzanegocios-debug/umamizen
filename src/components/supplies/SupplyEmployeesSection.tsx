@@ -13,7 +13,10 @@ import {
   X,
   Copy,
   Check,
-  Shield
+  Shield,
+  Link2,
+  RefreshCw,
+  Send
 } from 'lucide-react';
 import {
   SystemUserProfile,
@@ -23,7 +26,8 @@ import {
 import {
   AuthUser,
   DEFAULT_EMPLOYEE_PERMISSIONS,
-  DEFAULT_OWNER_PERMISSIONS
+  DEFAULT_OWNER_PERMISSIONS,
+  buildPersonalSupplyLink
 } from '../../lib/auth';
 import { supabase } from '../../lib/supabase';
 import { formatDateTimeSP } from './supplyConstants';
@@ -72,8 +76,9 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
   const [editingUser, setEditingUser] = useState<SystemUserProfile | null>(null);
   const [resetPwdUser, setResetPwdUser] = useState<SystemUserProfile | null>(null);
   const [newResetPwd, setNewResetPwd] = useState('');
-  const [createdCredentials, setCreatedCredentials] = useState<{ name: string; email: string; password: string; inviteCode?: string } | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<{ name: string; email: string; password: string; inviteCode?: string; accessLink?: string } | null>(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
+  const [copiedUserLinkId, setCopiedUserLinkId] = useState<string | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -151,7 +156,8 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
           name: name.trim(),
           email: email.trim().toLowerCase(),
           password: cleanPwd,
-          inviteCode: data?.invite_code
+          inviteCode: data?.invite_code,
+          accessLink: buildPersonalSupplyLink(data?.access_link_token)
         });
       }
       setModalOpen(false);
@@ -231,6 +237,42 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
     }
   };
 
+  const handleRegenerateLink = async (u: SystemUserProfile) => {
+    if (!confirm(`Deseja gerar um NOVO link individual para "${u.name}"? O link antigo deixará de funcionar imediatamente.`)) return;
+    try {
+      const { error } = await supabase.rpc('supply_regenerate_access_link', {
+        p_session_token: currentUser.session_token,
+        p_target_user_id: u.id
+      });
+      if (error) throw error;
+      onRefresh();
+    } catch (err: any) {
+      alert(err?.message || 'Erro ao gerar novo link.');
+    }
+  };
+
+  const handleCopyPersonalLink = async (u: SystemUserProfile) => {
+    const link = buildPersonalSupplyLink(u.access_link_token);
+    if (!link) return;
+    await navigator.clipboard.writeText(link);
+    setCopiedUserLinkId(u.id);
+    setTimeout(() => setCopiedUserLinkId(null), 2200);
+  };
+
+  const handleSendWhatsAppLink = (u: SystemUserProfile) => {
+    const link = buildPersonalSupplyLink(u.access_link_token);
+    if (!link) return;
+    const msg = `Olá, *${u.name}*! 🍣\n\nEste é o seu *link individual* para entrar direto no *Controle de Insumos da Umami Zen* e avisar quando algum produto estiver faltando:\n\n🔗 ${link}\n\nSalve na tela inicial do seu celular!`;
+    const cleanPhone = (u.phone || '').replace(/\D/g, '');
+    const phoneParam = cleanPhone.length >= 10
+      ? (cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`)
+      : '';
+    const waUrl = phoneParam
+      ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
@@ -270,15 +312,21 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
               <X size={16} />
             </button>
           </div>
-          <div style={{ fontSize: '0.84rem', color: '#F8FAFC', marginBottom: '10px' }}>
-            Link do sistema: <code>{window.location.origin}</code> • E-mail: <strong>{createdCredentials.email}</strong> • Senha provisória: <strong>{createdCredentials.password}</strong>
-            {createdCredentials.inviteCode && <span> • Convite: <strong>{createdCredentials.inviteCode}</strong></span>}
+          <div style={{ fontSize: '0.84rem', color: '#F8FAFC', marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div>Link Geral: <code>{window.location.origin}</code> • E-mail: <strong>{createdCredentials.email}</strong> • Senha provisória: <strong>{createdCredentials.password}</strong></div>
+            {createdCredentials.accessLink && (
+              <div>
+                Link Individual (acesso direto): <code style={{ color: '#38BDF8', wordBreak: 'break-all' }}>{createdCredentials.accessLink}</code>
+              </div>
+            )}
           </div>
           <button
             type="button"
             className="btn btn-success btn-sm"
             onClick={async () => {
-              const txt = `Acesso Umami Zen:\nSite: ${window.location.origin}\nE-mail: ${createdCredentials.email}\nSenha provisória: ${createdCredentials.password}`;
+              const txt = createdCredentials.accessLink
+                ? `Olá ${createdCredentials.name}! Seu link direto do Controle de Insumos Umami Zen:\n${createdCredentials.accessLink}\n\n(Ou entre com E-mail: ${createdCredentials.email} / Senha: ${createdCredentials.password})`
+                : `Acesso Umami Zen:\nSite: ${window.location.origin}\nE-mail: ${createdCredentials.email}\nSenha provisória: ${createdCredentials.password}`;
               await navigator.clipboard.writeText(txt);
               setCopiedCreds(true);
               setTimeout(() => setCopiedCreds(false), 2000);
@@ -320,6 +368,66 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
                 <div>Sessões abertas: <strong style={{ color: '#E2E8F0' }}>{u.open_sessions_count || 0}</strong> • Permissões: <strong>{u.is_owner ? '15/15 (Total)' : `${permCount}/15`}</strong></div>
                 <div>Painel Financeiro: <strong>{u.is_owner || u.can_access_financial ? 'Autorizado' : 'Restrito (Somente Insumos)'}</strong></div>
               </div>
+
+              {/* Link Individual por Pessoa */}
+              {u.access_link_token && u.account_status === 'active' && (
+                <div style={{
+                  backgroundColor: 'rgba(56, 189, 248, 0.07)',
+                  border: '1px solid rgba(56, 189, 248, 0.25)',
+                  borderRadius: '8px',
+                  padding: '10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#38BDF8', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Link2 size={14} /> Link Individual de {u.name.split(' ')[0]}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '3px 8px', fontSize: '0.7rem' }}
+                      onClick={() => handleRegenerateLink(u)}
+                      title="Gerar novo link (revoga o link atual)"
+                    >
+                      <RefreshCw size={12} /> Renovar
+                    </button>
+                  </div>
+                  <div style={{
+                    fontSize: '0.7rem',
+                    color: '#94A3B8',
+                    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }} title={buildPersonalSupplyLink(u.access_link_token)}>
+                    {buildPersonalSupplyLink(u.access_link_token)}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${copiedUserLinkId === u.id ? 'btn-success' : 'btn-secondary'}`}
+                      style={{ flex: 1 }}
+                      onClick={() => handleCopyPersonalLink(u)}
+                    >
+                      {copiedUserLinkId === u.id ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedUserLinkId === u.id ? 'Link Copiado!' : 'Copiar Link'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-success btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() => handleSendWhatsAppLink(u)}
+                    >
+                      <Send size={13} />
+                      <span>WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEdit(u)}>

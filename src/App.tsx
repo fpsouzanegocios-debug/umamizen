@@ -42,9 +42,9 @@ import { SuppliesControlView } from './components/supplies/SuppliesControlView';
 import { SupplySubTab } from './components/supplies/SupplyOverviewSection';
 import { ImportModal } from './components/imports/ImportModal';
 import { LoginView } from './components/auth/LoginView';
-import { authService, AuthUser } from './lib/auth';
+import { authService, AuthUser, extractPersonalLinkTokenFromUrl } from './lib/auth';
 import { registerOrSyncCurrentDevice } from './lib/pushNotifications';
-import { Bell, X } from 'lucide-react';
+import { Bell, X, AlertCircle } from 'lucide-react';
 
 const DEFAULT_SETTINGS: SystemSettings = {
   id: 1,
@@ -73,6 +73,10 @@ export const App: React.FC = () => {
   const [supplyDeepLink, setSupplyDeepLink] = useState<{ subTab: SupplySubTab; itemId?: string | null } | null>(null);
   const [inAppToast, setInAppToast] = useState<{ title: string; body: string; itemId?: string | null } | null>(null);
   const lastPushToastIdsRef = React.useRef<Set<string>>(new Set());
+  const [personalLinkState, setPersonalLinkState] = useState<{ loading: boolean; error: string | null }>(() => ({
+    loading: Boolean(extractPersonalLinkTokenFromUrl()),
+    error: null
+  }));
 
   const handleLogout = async () => {
     await authService.logout();
@@ -250,6 +254,36 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleUrlRouting);
   }, []);
 
+  // Autenticação automática via Link Individual (?insumos=<token> ou #insumos-link=<token>)
+  useEffect(() => {
+    const processPersonalLink = async () => {
+      const token = extractPersonalLinkTokenFromUrl();
+      if (!token) return;
+      setPersonalLinkState({ loading: true, error: null });
+      try {
+        const user = await authService.loginByPersonalLink(token);
+        setCurrentUser(user);
+        setActiveTab('supplies_control');
+        setSupplyDeepLink({ subTab: 'products', itemId: null });
+        setPersonalLinkState({ loading: false, error: null });
+        // Limpa token da barra de endereço preservando o acesso em sessão
+        window.history.replaceState(null, '', '/#controle-insumos');
+      } catch (err: any) {
+        setPersonalLinkState({
+          loading: false,
+          error: err?.message || 'Link individual inválido, revogado ou conta bloqueada.'
+        });
+      }
+    };
+    processPersonalLink();
+    window.addEventListener('hashchange', processPersonalLink);
+    window.addEventListener('popstate', processPersonalLink);
+    return () => {
+      window.removeEventListener('hashchange', processPersonalLink);
+      window.removeEventListener('popstate', processPersonalLink);
+    };
+  }, []);
+
   // Verificação contínua de sessão e permissões no backend + sincronia automática do dispositivo
   useEffect(() => {
     if (!currentUser) return;
@@ -382,6 +416,44 @@ export const App: React.FC = () => {
         }}
         onRefreshData={fetchAllData}
       />
+    );
+  }
+
+  // Se está conectando via link individual
+  if (personalLinkState.loading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#070A11', color: '#F8FAFC', padding: '20px' }}>
+        <div className="card" style={{ maxWidth: '400px', width: '100%', textAlign: 'center', padding: '32px' }}>
+          <img src="/logo-umami-zen.png" alt="Umami Zen" style={{ width: '72px', height: '72px', borderRadius: '16px', margin: '0 auto 14px', objectFit: 'cover' }} />
+          <h2 style={{ fontSize: '1.25rem', marginBottom: '8px' }}>Umami Zen — Insumos</h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+            Conectando sua conta individual ao Controle de Insumos...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (personalLinkState.error) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#070A11', color: '#F8FAFC', padding: '20px' }}>
+        <div className="card" style={{ maxWidth: '420px', width: '100%', textAlign: 'center', padding: '32px', borderColor: 'rgba(244, 63, 94, 0.4)' }}>
+          <AlertCircle size={42} color="#F43F5E" style={{ margin: '0 auto 12px' }} />
+          <h2 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>Acesso pelo Link Indisponível</h2>
+          <p style={{ color: '#FCA5A5', fontSize: '0.88rem', marginBottom: '18px' }}>{personalLinkState.error}</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={() => {
+              window.history.replaceState(null, '', '/');
+              setPersonalLinkState({ loading: false, error: null });
+            }}
+          >
+            Ir para Login com E-mail e Senha
+          </button>
+        </div>
+      </div>
     );
   }
 

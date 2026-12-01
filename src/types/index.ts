@@ -424,6 +424,7 @@ export interface SystemUserProfile {
   account_status: AccountStatus;
   must_change_password?: boolean;
   invite_code?: string | null;
+  access_link_token?: string | null;
   freelancer_id?: string | null;
   last_login_at?: string | null;
   last_seen_at?: string | null;
