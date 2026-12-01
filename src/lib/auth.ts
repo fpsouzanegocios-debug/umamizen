@@ -70,6 +70,18 @@ export function buildPersonalSupplyLink(accessToken?: string | null): string {
   return `${window.location.origin}/?insumos=${encodeURIComponent(accessToken)}`;
 }
 
+export function buildTeamSuppliesPortalLink(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}/#insumos`;
+}
+
+export function isEmployeeSuppliesPortalUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = (window.location.hash || '').toLowerCase();
+  const search = (window.location.search || '').toLowerCase();
+  return hash === '#insumos' || hash.startsWith('#insumos/') || search.includes('portal=insumos');
+}
+
 export function extractPersonalLinkTokenFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
   const searchParams = new URLSearchParams(window.location.search || '');
@@ -93,6 +105,47 @@ export const authService = {
 
     if (error) {
       throw new Error(error.message || 'E-mail ou senha incorretos.');
+    }
+
+    if (!data || !data.user || !data.session_token) {
+      throw new Error('Resposta inválida do servidor de autenticação.');
+    }
+
+    const u = data.user;
+    const perms: SupplyPermissions = u.is_owner
+      ? DEFAULT_OWNER_PERMISSIONS
+      : { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...(data.permissions || {}) };
+
+    const authUser: AuthUser = {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      phone: u.phone,
+      role_title: u.role_title || (u.is_owner ? 'Proprietário' : 'Funcionário'),
+      is_owner: Boolean(u.is_owner),
+      can_access_financial: Boolean(u.is_owner || u.can_access_financial),
+      account_status: u.account_status || 'active',
+      avatarLetter: (u.name || 'U').charAt(0).toUpperCase(),
+      loggedAt: new Date().toISOString(),
+      session_token: data.session_token,
+      permissions: perms
+    };
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(authUser));
+    return authUser;
+  },
+
+  loginByProfileId: async (userId: string, passwordInput: string): Promise<AuthUser> => {
+    const cleanPassword = (passwordInput || '').trim();
+    const { data, error } = await supabase.rpc('system_login', {
+      p_email: null,
+      p_password: cleanPassword,
+      p_device_label: `${detectDeviceLabel()} • Portal Insumos`,
+      p_user_id: userId
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Senha incorreta.');
     }
 
     if (!data || !data.user || !data.session_token) {

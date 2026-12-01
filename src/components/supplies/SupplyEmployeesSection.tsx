@@ -27,7 +27,8 @@ import {
   AuthUser,
   DEFAULT_EMPLOYEE_PERMISSIONS,
   DEFAULT_OWNER_PERMISSIONS,
-  buildPersonalSupplyLink
+  buildPersonalSupplyLink,
+  buildTeamSuppliesPortalLink
 } from '../../lib/auth';
 import { supabase } from '../../lib/supabase';
 import { formatDateTimeSP } from './supplyConstants';
@@ -79,6 +80,7 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
   const [createdCredentials, setCreatedCredentials] = useState<{ name: string; email: string; password: string; inviteCode?: string; accessLink?: string } | null>(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
   const [copiedUserLinkId, setCopiedUserLinkId] = useState<string | null>(null);
+  const [copiedTeamLink, setCopiedTeamLink] = useState(false);
 
   // Form states
   const [name, setName] = useState('');
@@ -94,18 +96,27 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
 
   const visibleUsers = users.filter((u) => showDeleted || u.account_status !== 'deleted');
 
-  const openCreate = () => {
+  const openCreate = (prefill?: { name?: string; phone?: string; freelancerId?: string }) => {
     setEditingUser(null);
-    setName('');
-    setEmail('');
-    setPhone('');
+    const cleanFirst = (prefill?.name || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    setName(prefill?.name || '');
+    setEmail(cleanFirst ? `${cleanFirst}@umamizen.com` : '');
+    setPhone(prefill?.phone || '');
     setRoleTitle('Cozinha / Sushiman');
     setPassword(generateProvisionalPassword());
-    setFreelancerId('');
+    setFreelancerId(prefill?.freelancerId || '');
     setCanAccessFinancial(false);
     setPerms({ ...DEFAULT_EMPLOYEE_PERMISSIONS });
     setModalOpen(true);
   };
+
+  const teamPortalLink = buildTeamSuppliesPortalLink();
+  const linkedFreelancerIds = new Set(users.filter((u) => u.freelancer_id).map((u) => u.freelancer_id));
+  const linkedNamesLower = new Set(users.map((u) => u.name.trim().toLowerCase()));
+  const unlinkedFreelancers = freelancers.filter(
+    (f) => f.is_active && !linkedFreelancerIds.has(f.id) && !linkedNamesLower.has(f.name.trim().toLowerCase())
+  );
 
   const openEdit = (u: SystemUserProfile) => {
     setEditingUser(u);
@@ -291,12 +302,88 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
             <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
             Mostrar removidos
           </label>
-          <button type="button" className="btn btn-primary" onClick={openCreate}>
+          <button type="button" className="btn btn-primary" onClick={() => openCreate()}>
             <Plus size={18} />
             <span>Nova Conta / Funcionário</span>
           </button>
         </div>
       </div>
+
+      {/* Link Geral de Acesso dos Funcionários */}
+      <div className="card" style={{ borderLeft: '4px solid #F59E0B', backgroundColor: 'rgba(245, 158, 11, 0.05)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ flex: '1 1 300px' }}>
+            <div style={{ fontWeight: 700, fontSize: '1rem', color: '#FBBF24', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Link2 size={18} />
+              <span>Link de Acesso dos Funcionários (Portal da Equipe)</span>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              Envie este link para seus funcionários entrarem diretamente no <strong>Controle de Insumos</strong> pelo celular (ou use o link individual exclusivo dentro do cartão de cada pessoa abaixo).
+            </p>
+            <div style={{
+              marginTop: '8px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(15, 23, 42, 0.75)',
+              border: '1px solid var(--border-color)',
+              color: '#38BDF8',
+              fontSize: '0.82rem',
+              fontFamily: 'monospace',
+              wordBreak: 'break-all'
+            }}>
+              {teamPortalLink}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn ${copiedTeamLink ? 'btn-success' : 'btn-gold'}`}
+              onClick={async () => {
+                await navigator.clipboard.writeText(teamPortalLink);
+                setCopiedTeamLink(true);
+                setTimeout(() => setCopiedTeamLink(false), 2500);
+              }}
+            >
+              {copiedTeamLink ? <Check size={16} /> : <Copy size={16} />}
+              <span>{copiedTeamLink ? 'Link Copiado!' : 'Copiar Link'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-success"
+              onClick={() => {
+                const msg = `🍣 *UMAMI ZEN — CONTROLE DE INSUMOS*\n\nAcesse por este link para selecionar seu nome e avisar quando algum produto estiver faltando:\n\n🔗 ${teamPortalLink}`;
+                window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+              }}
+            >
+              <Send size={16} />
+              <span>Enviar no WhatsApp</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Atalho para importar Freelancers já cadastrados no sistema */}
+      {unlinkedFreelancers.length > 0 && (
+        <div className="card" style={{ padding: '14px 16px' }}>
+          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#F8FAFC', marginBottom: '8px' }}>
+            ⚡ Liberar acesso rápido para funcionários/freelancers já cadastrados no sistema:
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {unlinkedFreelancers.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openCreate({ name: f.name, phone: f.phone || '', freelancerId: f.id })}
+              >
+                <Plus size={14} color="#34D399" />
+                <span>Criar Acesso & Link para {f.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Created / Reset Credentials Helper Card */}
       {createdCredentials && (

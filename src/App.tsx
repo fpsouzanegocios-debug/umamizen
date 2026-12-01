@@ -42,7 +42,8 @@ import { SuppliesControlView } from './components/supplies/SuppliesControlView';
 import { SupplySubTab } from './components/supplies/SupplyOverviewSection';
 import { ImportModal } from './components/imports/ImportModal';
 import { LoginView } from './components/auth/LoginView';
-import { authService, AuthUser, extractPersonalLinkTokenFromUrl } from './lib/auth';
+import { EmployeeSuppliesLoginView } from './components/auth/EmployeeSuppliesLoginView';
+import { authService, AuthUser, extractPersonalLinkTokenFromUrl, isEmployeeSuppliesPortalUrl } from './lib/auth';
 import { registerOrSyncCurrentDevice } from './lib/pushNotifications';
 import { Bell, X, AlertCircle } from 'lucide-react';
 
@@ -65,9 +66,10 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => authService.getCurrentUser());
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const u = authService.getCurrentUser();
-    if (u && !u.is_owner && !u.can_access_financial) return 'supplies_control';
+    if (isEmployeeSuppliesPortalUrl() || (u && !u.is_owner && !u.can_access_financial)) return 'supplies_control';
     return 'dashboard';
   });
+  const [isEmployeeSuppliesPortal, setIsEmployeeSuppliesPortal] = useState<boolean>(() => isEmployeeSuppliesPortalUrl());
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [suppliesAlertCount, setSuppliesAlertCount] = useState<number>(0);
   const [supplyDeepLink, setSupplyDeepLink] = useState<{ subTab: SupplySubTab; itemId?: string | null } | null>(null);
@@ -238,6 +240,9 @@ export const App: React.FC = () => {
         setIsCourierPortalRoute(false);
         if (hash.includes('ponto') || search.includes('ponto')) {
           setActiveTab('clockin');
+        } else if (isEmployeeSuppliesPortalUrl()) {
+          setIsEmployeeSuppliesPortal(true);
+          setActiveTab('supplies_control');
         } else if (hash.includes('controle-insumos')) {
           setActiveTab('supplies_control');
           const match = /compras\/([0-9a-f-]+)/i.exec(rawHash);
@@ -457,8 +462,22 @@ export const App: React.FC = () => {
     );
   }
 
-  // Se não estiver autenticado, exibe obrigatoriamente a tela de Login
+  // Se não estiver autenticado, exibe Portal dos Funcionários (/#insumos) ou Login padrão
   if (!currentUser) {
+    if (isEmployeeSuppliesPortal) {
+      return (
+        <EmployeeSuppliesLoginView
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            setActiveTab('supplies_control');
+          }}
+          onSwitchToAdminLogin={() => {
+            window.history.replaceState(null, '', '/');
+            setIsEmployeeSuppliesPortal(false);
+          }}
+        />
+      );
+    }
     return (
       <LoginView
         onLoginSuccess={(user) => {

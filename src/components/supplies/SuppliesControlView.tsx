@@ -9,7 +9,9 @@ import {
   MessageSquare,
   History,
   ShieldAlert,
-  RefreshCw
+  RefreshCw,
+  Link2,
+  Check
 } from 'lucide-react';
 import {
   SupplyCategory,
@@ -23,7 +25,7 @@ import {
   SystemUserProfile,
   Freelancer
 } from '../../types';
-import { AuthUser } from '../../lib/auth';
+import { AuthUser, buildTeamSuppliesPortalLink } from '../../lib/auth';
 import { supabase } from '../../lib/supabase';
 import { SupplyOverviewSection, SupplySubTab } from './SupplyOverviewSection';
 import { SupplyProductsSection } from './SupplyProductsSection';
@@ -101,6 +103,7 @@ export const SuppliesControlView: React.FC<Props> = ({
   const [createProdSignal, setCreateProdSignal] = useState(0);
   const [createCatSignal, setCreateCatSignal] = useState(0);
   const [historyActorFilter, setHistoryActorFilter] = useState('all');
+  const [copiedEmpLink, setCopiedEmpLink] = useState(false);
 
   // Module Data State
   const [categories, setCategories] = useState<SupplyCategory[]>([]);
@@ -241,16 +244,34 @@ export const SuppliesControlView: React.FC<Props> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={loadModuleData}
-          disabled={loading}
-          title="Sincronizar agora"
-        >
-          <RefreshCw size={15} />
-          <span>Atualizar</span>
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {isAdmin && (
+            <button
+              type="button"
+              className={`btn btn-sm ${copiedEmpLink ? 'btn-success' : 'btn-gold'}`}
+              onClick={async () => {
+                const link = buildTeamSuppliesPortalLink();
+                await navigator.clipboard.writeText(link);
+                setCopiedEmpLink(true);
+                setTimeout(() => setCopiedEmpLink(false), 2200);
+              }}
+              title="Copiar link para enviar aos funcionários"
+            >
+              {copiedEmpLink ? <Check size={15} /> : <Link2 size={15} />}
+              <span>{copiedEmpLink ? 'Link Copiado!' : 'Link dos Funcionários'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={loadModuleData}
+            disabled={loading}
+            title="Sincronizar agora"
+          >
+            <RefreshCw size={15} />
+            <span>Atualizar</span>
+          </button>
+        </div>
       </div>
 
       {/* Sub-navigation Tabs (Responsive Horizontal Scroll on Mobile) */}
