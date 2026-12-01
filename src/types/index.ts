@@ -389,4 +389,200 @@ export type DateFilterCategory =
   | 'goals'
   | 'fixed_costs';
 
+// ============================================================================
+// CONTROLE DE INSUMOS & USUÁRIOS UNIFICADOS
+// ============================================================================
+
+export type AccountStatus = 'active' | 'blocked' | 'inactive' | 'deleted';
+
+export interface SupplyPermissions {
+  can_access_supplies: boolean;
+  can_view_products: boolean;
+  can_create_products: boolean;
+  can_edit_products: boolean;
+  can_manage_categories: boolean;
+  can_report_missing: boolean;
+  can_edit_quantity: boolean;
+  can_edit_priority: boolean;
+  can_add_notes: boolean;
+  can_view_shopping_list: boolean;
+  can_mark_purchased: boolean;
+  can_confirm_received: boolean;
+  can_view_history: boolean;
+  can_receive_notifications: boolean;
+  can_access_settings: boolean;
+}
+
+export interface SystemUserProfile {
+  id: string;
+  email: string;
+  name: string;
+  phone?: string | null;
+  role_title: string;
+  is_owner: boolean;
+  can_access_financial: boolean;
+  account_status: AccountStatus;
+  must_change_password?: boolean;
+  invite_code?: string | null;
+  freelancer_id?: string | null;
+  last_login_at?: string | null;
+  last_seen_at?: string | null;
+  open_sessions_count?: number;
+  deleted_at?: string | null;
+  created_at?: string;
+  permissions: SupplyPermissions;
+  notification_enabled?: boolean;
+}
+
+export type SupplyPriority = 'urgent' | 'today' | 'later';
+export type SupplyProductStatus = 'available' | 'missing' | 'purchased';
+export type SupplyShoppingStatus = 'missing' | 'purchased' | 'received' | 'cancelled';
+
+export interface SupplyCategory {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  sort_order: number;
+  is_hidden: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplyProduct {
+  id: string;
+  name: string;
+  normalized_name: string;
+  category_id: string | null;
+  unit: string;
+  suggested_quantity: number;
+  default_priority: SupplyPriority;
+  supplier_or_brand?: string | null;
+  notes?: string | null;
+  icon_or_photo?: string | null;
+  current_status: SupplyProductStatus;
+  is_active: boolean;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplyShoppingItem {
+  id: string;
+  product_id: string;
+  quantity: number;
+  unit: string;
+  priority: SupplyPriority;
+  status: SupplyShoppingStatus;
+  notes?: string | null;
+  reported_by?: string | null;
+  reported_by_name: string;
+  reported_at: string;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
+  purchased_by?: string | null;
+  purchased_by_name?: string | null;
+  purchased_at?: string | null;
+  received_by?: string | null;
+  received_by_name?: string | null;
+  received_at?: string | null;
+  last_reminder_at?: string | null;
+  reminder_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplyTeamNotice {
+  id: string;
+  shopping_item_id?: string | null;
+  product_id?: string | null;
+  notice_type: 'missing' | 'updated' | 'purchased' | 'received' | 'manual';
+  title: string;
+  message: string;
+  priority: SupplyPriority;
+  author_id?: string | null;
+  author_name: string;
+  is_resolved: boolean;
+  created_at: string;
+}
+
+export interface SupplyHistoryEntry {
+  id: string;
+  action_type: string;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  product_id?: string | null;
+  product_name?: string | null;
+  category_id?: string | null;
+  category_name?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  priority?: string | null;
+  status?: string | null;
+  notes?: string | null;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  target_user_name?: string | null;
+  metadata?: Record<string, any> | null;
+  created_at: string;
+}
+
+export interface SupplyPushDevice {
+  id: string;
+  user_id: string;
+  user_name?: string;
+  user_email?: string;
+  device_fingerprint: string;
+  device_name: string;
+  device_type: 'iphone' | 'android' | 'desktop' | 'tablet';
+  permission_status: 'granted' | 'denied' | 'default' | 'unsupported' | 'expired';
+  has_push_subscription: boolean;
+  is_active: boolean;
+  is_selected_recipient: boolean;
+  authorized_at: string;
+  last_used_at: string;
+}
+
+export interface SupplyNotificationSettings {
+  id: number;
+  notifications_enabled: boolean;
+  reminder_interval_hours: 1 | 2 | 3 | 4;
+  use_specific_hours: boolean;
+  specific_hours: string[];
+  quiet_hours_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
+  apply_quiet_to_immediate: boolean;
+  active_days: number[];
+  only_urgent: boolean;
+  min_pending_minutes: number;
+  timezone: string;
+  last_reminder_run_at?: string | null;
+  updated_at?: string;
+}
+
+export interface SupplyNotificationRecipient {
+  user_id: string;
+  is_enabled: boolean;
+  updated_at?: string;
+}
+
+export interface SupplyNotificationLog {
+  id: string;
+  notification_type: 'immediate' | 'reminder' | 'test';
+  title: string;
+  body: string;
+  recipient_user_id?: string | null;
+  recipient_name?: string | null;
+  device_id?: string | null;
+  device_name?: string | null;
+  shopping_item_id?: string | null;
+  product_name?: string | null;
+  status: 'sent' | 'failed' | 'skipped' | 'in_app_only';
+  error_message?: string | null;
+  created_at: string;
+}
+
+
 

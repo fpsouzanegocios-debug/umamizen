@@ -27,7 +27,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     document.title = 'Umami Zen - Gestão Financeira e Operacional';
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -43,16 +43,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
     setLoading(true);
 
-    // Simulação suave de autenticação para ótima sensação de segurança e feedback visual
-    setTimeout(() => {
-      try {
-        const user = authService.login(email, password);
-        onLoginSuccess(user);
-      } catch (err: any) {
-        setError(err?.message || 'Falha ao autenticar. Verifique suas credenciais.');
-        setLoading(false);
-      }
-    }, 400);
+    try {
+      const user = await authService.login(email, password);
+      onLoginSuccess(user);
+    } catch (err: any) {
+      setError(err?.message || 'Falha ao autenticar. Verifique suas credenciais.');
+      setLoading(false);
+    }
   };
 
   return (

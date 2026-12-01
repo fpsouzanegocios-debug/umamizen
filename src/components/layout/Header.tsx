@@ -39,6 +39,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   orders: 'Pedidos',
   couriers: 'Motoboys',
   payables: 'Insumos',
+  supplies_control: 'Controle de Insumos',
   fixed_costs: 'Custos Fixos',
   freelancers: 'Freelancers',
   investments: 'Investimentos',
@@ -61,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showMobileActions, setShowMobileActions] = useState<boolean>(false);
+  const canFinancial = Boolean(currentUser?.is_owner || currentUser?.can_access_financial);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -175,50 +177,54 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          <button 
-            onClick={onOpenImport} 
-            className="btn btn-primary btn-sm"
-            title="Importar relatórios XLSX de vendas e entregadores"
-          >
-            <UploadCloud size={16} />
-            <span>Importar Arquivos</span>
-          </button>
+          {canFinancial && (
+            <>
+              <button 
+                onClick={onOpenImport} 
+                className="btn btn-primary btn-sm"
+                title="Importar relatórios XLSX de vendas e entregadores"
+              >
+                <UploadCloud size={16} />
+                <span>Importar Arquivos</span>
+              </button>
 
-          <button 
-            onClick={onOpenNewCash} 
-            className="btn btn-secondary btn-sm"
-            title="Lançar gasto ou entrada no Caixa"
-          >
-            <Wallet size={15} color="#38BDF8" />
-            <span>+ Caixa</span>
-          </button>
+              <button 
+                onClick={onOpenNewCash} 
+                className="btn btn-secondary btn-sm"
+                title="Lançar gasto ou entrada no Caixa"
+              >
+                <Wallet size={15} color="#38BDF8" />
+                <span>+ Caixa</span>
+              </button>
 
-          <button 
-            onClick={onOpenNewPayable} 
-            className="btn btn-secondary btn-sm"
-            title="Cadastrar Insumo ou Conta a Pagar"
-          >
-            <Receipt size={15} color="#FBBF24" />
-            <span>+ Insumo</span>
-          </button>
+              <button 
+                onClick={onOpenNewPayable} 
+                className="btn btn-secondary btn-sm"
+                title="Cadastrar Insumo ou Conta a Pagar"
+              >
+                <Receipt size={15} color="#FBBF24" />
+                <span>+ Insumo</span>
+              </button>
 
-          <button 
-            onClick={onOpenNewInvestment} 
-            className="btn btn-secondary btn-sm"
-            title="Registrar Investimento da empresa"
-          >
-            <TrendingUp size={15} color="#A855F7" />
-            <span>+ Investimento</span>
-          </button>
+              <button 
+                onClick={onOpenNewInvestment} 
+                className="btn btn-secondary btn-sm"
+                title="Registrar Investimento da empresa"
+              >
+                <TrendingUp size={15} color="#A855F7" />
+                <span>+ Investimento</span>
+              </button>
 
-          <button 
-            onClick={onOpenClosedDay} 
-            className="btn btn-secondary btn-sm"
-            title="Informar dia em que o restaurante excepcionalmente não abriu"
-          >
-            <CalendarOff size={15} color="#FB7185" />
-            <span>Dia Fechado</span>
-          </button>
+              <button 
+                onClick={onOpenClosedDay} 
+                className="btn btn-secondary btn-sm"
+                title="Informar dia em que o restaurante excepcionalmente não abriu"
+              >
+                <CalendarOff size={15} color="#FB7185" />
+                <span>Dia Fechado</span>
+              </button>
+            </>
+          )}
 
           {currentUser && onLogout && (
             <div style={{
@@ -260,22 +266,24 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          <button
-            onClick={() => setShowMobileActions(true)}
-            className="btn btn-primary btn-sm"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 11px',
-              fontSize: '0.8rem',
-              fontWeight: 700
-            }}
-            title="Abrir menu de ações rápidas"
-          >
-            <Zap size={14} />
-            <span>+ Ações</span>
-          </button>
+          {canFinancial && (
+            <button
+              onClick={() => setShowMobileActions(true)}
+              className="btn btn-primary btn-sm"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 11px',
+                fontSize: '0.8rem',
+                fontWeight: 700
+              }}
+              title="Abrir menu de ações rápidas"
+            >
+              <Zap size={14} />
+              <span>+ Ações</span>
+            </button>
+          )}
 
           {currentUser && onLogout && (
             <button

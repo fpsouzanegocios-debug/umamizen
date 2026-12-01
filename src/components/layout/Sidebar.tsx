@@ -15,7 +15,8 @@ import {
   Fish,
   LogOut,
   Building2,
-  BarChart3
+  BarChart3,
+  Package
 } from 'lucide-react';
 import { AuthUser } from '../../lib/auth';
 
@@ -25,6 +26,7 @@ export type TabType =
   | 'orders' 
   | 'couriers' 
   | 'payables' 
+  | 'supplies_control'
   | 'fixed_costs'
   | 'freelancers' 
   | 'investments' 
@@ -42,6 +44,7 @@ interface SidebarProps {
   pendingCount: number;
   payablesAlertCount?: number;
   fixedCostsAlertCount?: number;
+  suppliesAlertCount?: number;
   currentUser?: AuthUser | null;
   onLogout?: () => void;
 }
@@ -54,39 +57,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pendingCount,
   payablesAlertCount = 0,
   fixedCostsAlertCount = 0,
+  suppliesAlertCount = 0,
   currentUser,
   onLogout
 }) => {
-  const menuItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'performance', label: 'Desempenho', icon: BarChart3 },
-    { 
-      id: 'orders', 
-      label: 'Pedidos', 
-      icon: ShoppingBag,
-      badge: pendingCount > 0 ? pendingCount : null 
-    },
-    { id: 'couriers', label: 'Motoboys', icon: Bike },
-    { 
-      id: 'payables', 
-      label: 'Insumos / Pagar', 
-      icon: Receipt,
-      badge: payablesAlertCount > 0 ? payablesAlertCount : null,
-      badgeColor: '#FB7185'
-    },
-    { 
-      id: 'fixed_costs', 
-      label: 'Custos Fixos', 
-      icon: Building2,
-      badge: fixedCostsAlertCount > 0 ? fixedCostsAlertCount : null,
-      badgeColor: '#FBBF24'
-    },
-    { id: 'freelancers', label: 'Freelancers', icon: Users },
-    { id: 'investments', label: 'Investimentos', icon: TrendingUp },
-    { id: 'cash', label: 'Saídas', icon: Wallet },
-    { id: 'goals', label: 'Metas', icon: Target },
-    { id: 'settings', label: 'Configurações', icon: Settings },
+  const canFinancial = Boolean(currentUser?.is_owner || currentUser?.can_access_financial);
+  const canSupplies = Boolean(currentUser?.is_owner || currentUser?.permissions?.can_access_supplies);
+
+  const allMenuItems = [
+    ...(canFinancial ? [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'performance', label: 'Desempenho', icon: BarChart3 },
+      { 
+        id: 'orders', 
+        label: 'Pedidos', 
+        icon: ShoppingBag,
+        badge: pendingCount > 0 ? pendingCount : null 
+      },
+      { id: 'couriers', label: 'Motoboys', icon: Bike },
+      { 
+        id: 'payables', 
+        label: 'Insumos / Pagar', 
+        icon: Receipt,
+        badge: payablesAlertCount > 0 ? payablesAlertCount : null,
+        badgeColor: '#FB7185'
+      },
+    ] : []),
+    ...(canSupplies ? [
+      {
+        id: 'supplies_control',
+        label: 'CONTROLE DE INSUMOS',
+        icon: Package,
+        badge: suppliesAlertCount > 0 ? suppliesAlertCount : null,
+        badgeColor: '#F59E0B'
+      }
+    ] : []),
+    ...(canFinancial ? [
+      { 
+        id: 'fixed_costs', 
+        label: 'Custos Fixos', 
+        icon: Building2,
+        badge: fixedCostsAlertCount > 0 ? fixedCostsAlertCount : null,
+        badgeColor: '#FBBF24'
+      },
+      { id: 'freelancers', label: 'Freelancers', icon: Users },
+      { id: 'investments', label: 'Investimentos', icon: TrendingUp },
+      { id: 'cash', label: 'Saídas', icon: Wallet },
+      { id: 'goals', label: 'Metas', icon: Target },
+      { id: 'settings', label: 'Configurações', icon: Settings },
+    ] : [])
   ];
+  const menuItems = allMenuItems;
 
   return (
     <>
@@ -217,55 +238,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Bottom Freelancer Clock-in Shortcut */}
         <div style={{ padding: '16px 14px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <button
-            onClick={() => {
-              setActiveTab('clockin');
-              setIsOpen(false);
-            }}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              padding: '10px',
-              borderRadius: '8px',
-              backgroundColor: activeTab === 'clockin' ? 'var(--accent-gold)' : 'rgba(245, 158, 11, 0.12)',
-              color: activeTab === 'clockin' ? '#0B0F19' : '#FBBF24',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              fontWeight: 600,
-              fontSize: '0.8rem',
-              cursor: 'pointer',
-            }}
-          >
-            <Clock size={16} />
-            <span>Registrar Horário (Ponto)</span>
-          </button>
+          {canFinancial && (
+            <>
+              <button
+                onClick={() => {
+                  setActiveTab('clockin');
+                  setIsOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '10px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'clockin' ? 'var(--accent-gold)' : 'rgba(245, 158, 11, 0.12)',
+                  color: activeTab === 'clockin' ? '#0B0F19' : '#FBBF24',
+                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  fontWeight: 600,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <Clock size={16} />
+                <span>Registrar Horário (Ponto)</span>
+              </button>
 
-          <button
-            onClick={() => {
-              setActiveTab('courier_portal');
-              setIsOpen(false);
-            }}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              padding: '10px',
-              borderRadius: '8px',
-              backgroundColor: activeTab === 'courier_portal' ? '#F43F5E' : 'rgba(244, 63, 94, 0.12)',
-              color: activeTab === 'courier_portal' ? '#FFFFFF' : '#FB7185',
-              border: '1px solid rgba(244, 63, 94, 0.3)',
-              fontWeight: 600,
-              fontSize: '0.8rem',
-              cursor: 'pointer',
-            }}
-          >
-            <Bike size={16} />
-            <span>Portal do Motoboy (Celular)</span>
-          </button>
+              <button
+                onClick={() => {
+                  setActiveTab('courier_portal');
+                  setIsOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '10px',
+                  borderRadius: '8px',
+                  backgroundColor: activeTab === 'courier_portal' ? '#F43F5E' : 'rgba(244, 63, 94, 0.12)',
+                  color: activeTab === 'courier_portal' ? '#FFFFFF' : '#FB7185',
+                  border: '1px solid rgba(244, 63, 94, 0.3)',
+                  fontWeight: 600,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <Bike size={16} />
+                <span>Portal do Motoboy (Celular)</span>
+              </button>
+            </>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             <span>Status Supabase</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#10B981' }}>

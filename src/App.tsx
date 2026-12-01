@@ -38,9 +38,13 @@ import { InvestmentsView } from './components/investments/InvestmentsView';
 import { CashView } from './components/cash/CashView';
 import { GoalsView } from './components/goals/GoalsView';
 import { SettingsView } from './components/settings/SettingsView';
+import { SuppliesControlView } from './components/supplies/SuppliesControlView';
+import { SupplySubTab } from './components/supplies/SupplyOverviewSection';
 import { ImportModal } from './components/imports/ImportModal';
 import { LoginView } from './components/auth/LoginView';
 import { authService, AuthUser } from './lib/auth';
+import { registerOrSyncCurrentDevice } from './lib/pushNotifications';
+import { Bell, X } from 'lucide-react';
 
 const DEFAULT_SETTINGS: SystemSettings = {
   id: 1,
@@ -59,11 +63,19 @@ const DEFAULT_SETTINGS: SystemSettings = {
 
 export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => authService.getCurrentUser());
-  const [activeTab, setActiveTab] = useState<TabType>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    const u = authService.getCurrentUser();
+    if (u && !u.is_owner && !u.can_access_financial) return 'supplies_control';
+    return 'dashboard';
+  });
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [suppliesAlertCount, setSuppliesAlertCount] = useState<number>(0);
+  const [supplyDeepLink, setSupplyDeepLink] = useState<{ subTab: SupplySubTab; itemId?: string | null } | null>(null);
+  const [inAppToast, setInAppToast] = useState<{ title: string; body: string; itemId?: string | null } | null>(null);
+  const lastPushToastIdsRef = React.useRef<Set<string>>(new Set());
 
-  const handleLogout = () => {
-    authService.logout();
+  const handleLogout = async () => {
+    await authService.logout();
     setCurrentUser(null);
   };
 
@@ -212,7 +224,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handleUrlRouting = () => {
-      const hash = window.location.hash.toLowerCase();
+      const rawHash = window.location.hash || '';
+      const hash = rawHash.toLowerCase();
       const search = window.location.search.toLowerCase();
       if (hash.includes('motoboy') || search.includes('motoboy')) {
         setIsCourierPortalRoute(true);
@@ -221,12 +234,88 @@ export const App: React.FC = () => {
         setIsCourierPortalRoute(false);
         if (hash.includes('ponto') || search.includes('ponto')) {
           setActiveTab('clockin');
+        } else if (hash.includes('controle-insumos')) {
+          setActiveTab('supplies_control');
+          const match = /compras\/([0-9a-f-]+)/i.exec(rawHash);
+          if (match) {
+            setSupplyDeepLink({ subTab: 'shopping', itemId: match[1] });
+          } else if (hash.includes('compras')) {
+            setSupplyDeepLink({ subTab: 'shopping', itemId: null });
+          }
         }
       }
     };
     handleUrlRouting();
     window.addEventListener('hashchange', handleUrlRouting);
     return () => window.removeEventListener('hashchange', handleUrlRouting);
+  }, []);
+
+  // Verificação contínua de sessão e permissões no backend + sincronia automática do dispositivo
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+
+    const verify = async () => {
+      const res = await authService.verifySession(currentUser);
+      if (!active) return;
+      if (!res.valid) {
+        setCurrentUser(null);
+        if (res.error) alert(res.error);
+      } else if (res.user) {
+        setCurrentUser(res.user);
+      }
+    };
+
+    verify();
+    registerOrSyncCurrentDevice(currentUser.session_token, {
+      requestPermission: false,
+      userName: currentUser.name
+    }).catch(() => {});
+
+    const interval = setInterval(verify, 45000);
+    const onFocus = () => verify();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentUser?.session_token]);
+
+  // Proteção rigorosa de rotas: impede que usuários sem acesso financeiro entrem em áreas restritas pela URL
+  useEffect(() => {
+    if (!currentUser) return;
+    const canFinancial = Boolean(currentUser.is_owner || currentUser.can_access_financial);
+    const canSupplies = Boolean(currentUser.is_owner || currentUser.permissions?.can_access_supplies);
+    if (!canFinancial && activeTab !== 'supplies_control' && activeTab !== 'courier_portal' && activeTab !== 'clockin') {
+      if (canSupplies) {
+        setActiveTab('supplies_control');
+      }
+    }
+  }, [currentUser, activeTab]);
+
+  // Listener de mensagens do Service Worker (Notificação Push recebida / Clique na notificação)
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data) return;
+      if (data.type === 'SUPPLY_PUSH_RECEIVED' && data.payload) {
+        const itemId = data.payload.shopping_item_id || null;
+        if (itemId) lastPushToastIdsRef.current.add(itemId);
+        setInAppToast({
+          title: data.payload.title || 'Controle de Insumos',
+          body: data.payload.body || '',
+          itemId
+        });
+      } else if (data.type === 'NAVIGATE_SUPPLY') {
+        setActiveTab('supplies_control');
+        const match = /compras\/([0-9a-f-]+)/i.exec(data.url || '');
+        setSupplyDeepLink({ subTab: 'shopping', itemId: match ? match[1] : null });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, []);
 
   useEffect(() => {
@@ -262,7 +351,16 @@ export const App: React.FC = () => {
           if (data) setNeighborhoodRates(data);
         });
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'supply_shopping_items' }, () => {
+        supabase.from('supply_shopping_items').select('id', { count: 'exact', head: true }).eq('status', 'missing').then(({ count }) => {
+          if (typeof count === 'number') setSuppliesAlertCount(count);
+        });
+      })
       .subscribe();
+
+    supabase.from('supply_shopping_items').select('id', { count: 'exact', head: true }).eq('status', 'missing').then(({ count }) => {
+      if (typeof count === 'number') setSuppliesAlertCount(count);
+    });
 
     return () => {
       supabase.removeChannel(channel);
@@ -289,7 +387,16 @@ export const App: React.FC = () => {
 
   // Se não estiver autenticado, exibe obrigatoriamente a tela de Login
   if (!currentUser) {
-    return <LoginView onLoginSuccess={(user) => setCurrentUser(user)} />;
+    return (
+      <LoginView
+        onLoginSuccess={(user) => {
+          setCurrentUser(user);
+          if (!user.is_owner && !user.can_access_financial) {
+            setActiveTab('supplies_control');
+          }
+        }}
+      />
+    );
   }
 
   const pendingOrdersCount = orders.filter((o) => o.has_pending_issue).length;
@@ -343,12 +450,59 @@ export const App: React.FC = () => {
         pendingCount={pendingOrdersCount}
         payablesAlertCount={payablesAlertCount}
         fixedCostsAlertCount={fixedCostsAlertCount}
+        suppliesAlertCount={suppliesAlertCount}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
       <div className="main-content">
+        {/* Toast Visual de Notificação Push com o App Aberto (sem duplicar) */}
+        {inAppToast && (
+          <div style={{
+            position: 'fixed',
+            top: '68px',
+            right: '18px',
+            zIndex: 1100,
+            maxWidth: '380px',
+            width: 'calc(100vw - 36px)',
+            backgroundColor: '#131B2A',
+            border: '1px solid rgba(245, 158, 11, 0.55)',
+            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.65)',
+            borderRadius: '14px',
+            padding: '14px 16px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                <Bell size={20} color="#FBBF24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.92rem' }}>{inAppToast.title}</div>
+                  <div style={{ fontSize: '0.8rem', color: '#CBD5E1', marginTop: '3px', lineHeight: 1.4 }}>{inAppToast.body}</div>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      onClick={() => {
+                        setActiveTab('supplies_control');
+                        setSupplyDeepLink({ subTab: 'shopping', itemId: inAppToast.itemId || null });
+                        setInAppToast(null);
+                      }}
+                    >
+                      Abrir Lista de Compras
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInAppToast(null)}
+                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
         <Header
           activeTab={activeTab}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -367,7 +521,7 @@ export const App: React.FC = () => {
 
         {/* View Switcher */}
         <main style={{ flex: 1 }}>
-          {activeTab === 'dashboard' && (
+          {activeTab === 'dashboard' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <DashboardView
               orders={orders}
               deliveries={deliveries}
@@ -394,7 +548,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'performance' && (
+          {activeTab === 'performance' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <PerformanceView
               orders={orders}
               deliveries={deliveries}
@@ -413,7 +567,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'orders' && (
+          {activeTab === 'orders' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <OrdersView
               orders={orders}
               onRefresh={fetchAllData}
@@ -428,7 +582,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'couriers' && (
+          {activeTab === 'couriers' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <CouriersView
               couriers={couriers}
               deliveries={deliveries}
@@ -443,7 +597,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'payables' && (
+          {activeTab === 'payables' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <PayablesView
               payables={payables}
               settings={settings}
@@ -458,7 +612,17 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'fixed_costs' && (
+          {activeTab === 'supplies_control' && (
+            <SuppliesControlView
+              currentUser={currentUser}
+              freelancers={freelancers}
+              deepLinkSubTab={supplyDeepLink?.subTab || null}
+              deepLinkItemId={supplyDeepLink?.itemId || null}
+              onClearDeepLink={() => setSupplyDeepLink(null)}
+            />
+          )}
+
+          {activeTab === 'fixed_costs' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <FixedCostsView
               fixedCosts={fixedCosts}
               fixedCostPayments={fixedCostPayments}
@@ -473,7 +637,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'freelancers' && (
+          {activeTab === 'freelancers' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <FreelancersView
               freelancers={freelancers}
               shifts={shifts}
@@ -486,7 +650,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'investments' && (
+          {activeTab === 'investments' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <InvestmentsView
               investments={investments}
               onRefresh={fetchAllData}
@@ -499,7 +663,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'cash' && (
+          {activeTab === 'cash' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <CashView
               transactions={cashTransactions}
               initialBalances={initialBalances}
@@ -513,7 +677,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'goals' && (
+          {activeTab === 'goals' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <GoalsView
               monthlyGoals={monthlyGoals}
               closedDays={closedDays}
@@ -528,7 +692,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'settings' && (currentUser.is_owner || currentUser.can_access_financial) && (
             <SettingsView
               settings={settings}
               neighborhoodRates={neighborhoodRates}
