@@ -451,9 +451,14 @@ export const SupplyNotificationsSection: React.FC<Props> = ({
                 <Clock size={20} color="#F59E0B" />
                 Lembretes Recorrentes no Servidor (Fuso: America/Sao_Paulo)
               </span>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={isBusy} onClick={handleRunCronNow}>
-                <RefreshCw size={14} /> Verificar Lembretes Agora
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={isBusy} onClick={handleSaveGlobalConfig}>
+                  <Save size={14} /> Salvar
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={isBusy} onClick={handleRunCronNow}>
+                  <RefreshCw size={14} /> Verificar Lembretes Agora
+                </button>
+              </div>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
