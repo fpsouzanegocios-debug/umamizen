@@ -21,9 +21,12 @@ import {
   ShoppingBag,
   AlertTriangle,
   FileText,
-  Search
+  Search,
+  Bell
 } from 'lucide-react';
 import { AccountsPayable, SystemSettings, DateRange, MonthlyGoal } from '../../types';
+import { AuthUser } from '../../lib/auth';
+import { getBrowserNotificationPermission, registerOrSyncCurrentDevice } from '../../lib/pushNotifications';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { isDateInRange } from '../../lib/dateUtils';
 import { supabase } from '../../lib/supabase';
@@ -71,6 +74,7 @@ interface PayablesViewProps {
   isCreateModalOpen?: boolean;
   onCloseCreateModal?: () => void;
   monthlyGoals?: MonthlyGoal[];
+  currentUser?: AuthUser | null;
 }
 
 export const PayablesView: React.FC<PayablesViewProps> = ({
@@ -83,7 +87,8 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   onDateRangeChange,
   isCreateModalOpen = false,
   onCloseCreateModal,
-  monthlyGoals = []
+  monthlyGoals = [],
+  currentUser = null
 }) => {
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState<boolean>(isCreateModalOpen);
@@ -148,7 +153,98 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   const [editGoalValue, setEditGoalValue] = useState<number>(35000);
   const [isSavingGoal, setIsSavingGoal] = useState<boolean>(false);
 
-  const alertDays = Number(settings.payable_alert_days) || 3;
+  const alertDays = Number(settings.payable_alert_days) || 10;
+  const [alertDaysDraft, setAlertDaysDraft] = useState<number>(alertDays);
+  const [savingAlertDays, setSavingAlertDays] = useState<boolean>(false);
+  const [pushPerm, setPushPerm] = useState<string>(() => getBrowserNotificationPermission());
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAlertDaysDraft(Number(settings.payable_alert_days) || 10);
+  }, [settings.payable_alert_days]);
+
+  const triggerPayablesPushSync = async (force = false) => {
+    if (!currentUser?.session_token) return null;
+    try {
+      const { data } = await supabase.functions.invoke('payables-push-dispatcher', {
+        body: { action: 'check_payables', session_token: currentUser.session_token, force }
+      });
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSaveAlertDays = async () => {
+    const cleanDays = Math.max(1, Math.min(60, Math.round(Number(alertDaysDraft) || 10)));
+    setSavingAlertDays(true);
+    setPushFeedback(null);
+    try {
+      const { error } = await supabase
+        .from('settings')
+        .update({ payable_alert_days: cleanDays, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+      if (error) throw error;
+      onRefresh();
+      await triggerPayablesPushSync(false);
+      setPushFeedback(`Prazo salvo: avisando com até ${cleanDays} dias de antecedência.`);
+    } catch (err: any) {
+      alert('Erro ao salvar prazo de alerta: ' + (err?.message || 'Tente novamente.'));
+    } finally {
+      setSavingAlertDays(false);
+    }
+  };
+
+  const handleEnableDevicePush = async () => {
+    if (!currentUser?.session_token) return;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const res = await registerOrSyncCurrentDevice(currentUser.session_token, {
+        requestPermission: true,
+        userName: currentUser.name
+      });
+      setPushPerm(res.permissionStatus);
+      if (res.needsIOSInstall && res.error) {
+        alert(res.error);
+      } else if (res.hasSubscription) {
+        setPushFeedback('Notificações ativadas neste aparelho! Você receberá alertas mesmo com o app fechado.');
+      } else if (res.error) {
+        alert(res.error);
+      } else {
+        setPushFeedback('Permissão atualizada neste aparelho.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTriggerAlertNow = async () => {
+    if (!currentUser?.session_token) return;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const hasAlerts = stats.overdueCount + stats.dueTodayCount + stats.dueSoonCount > 0;
+      const action = hasAlerts ? 'check_payables' : 'send_test_payables';
+      const { data, error } = await supabase.functions.invoke('payables-push-dispatcher', {
+        body: { action, session_token: currentUser.session_token, force: true }
+      });
+      if (error) throw error;
+      const sent = hasAlerts
+        ? Number(data?.overduePush?.sentCount || 0) + Number(data?.dueSoonPush?.sentCount || 0)
+        : Number(data?.sentCount || 0);
+      if (sent > 0) {
+        setPushFeedback(`Notificação enviada com sucesso para ${sent} aparelho(s) autorizado(s)!`);
+      } else {
+        setPushFeedback('Verificado! Autorize as notificações no celular ou computador para receber os avisos push.');
+      }
+    } catch (err: any) {
+      alert('Erro ao disparar notificação: ' + (err?.message || 'Tente novamente.'));
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   // Recalculate preview installments when creation parameters change
   useEffect(() => {
@@ -420,6 +516,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
       if (error) throw error;
       setEditingPayable(null);
       onRefresh();
+      if (!editIsPaid) triggerPayablesPushSync(false);
     } catch (err: any) {
       alert('Erro ao atualizar conta: ' + err.message);
     } finally {
@@ -503,6 +600,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
         .eq('id', p.id);
       if (error) throw error;
       onRefresh();
+      triggerPayablesPushSync(false);
     } catch (err: any) {
       alert('Erro ao reabrir conta: ' + err.message);
     } finally {
@@ -630,6 +728,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
       setShowCreateModal(false);
       if (onCloseCreateModal) onCloseCreateModal();
       onRefresh();
+      triggerPayablesPushSync(false);
     } catch (err: any) {
       alert('Erro ao salvar conta a pagar: ' + err.message);
     } finally {
@@ -833,6 +932,99 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
               borderRadius: '5px',
               transition: 'width 0.4s ease'
             }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Painel de Notificações de Boletos (App Aberto e Fechado) */}
+      <div
+        className="card"
+        style={{
+          padding: '14px 18px',
+          marginBottom: '16px',
+          borderLeft: `4px solid ${stats.overdueCount > 0 ? '#F43F5E' : stats.dueTodayCount + stats.dueSoonCount > 0 ? '#F59E0B' : '#10B981'}`,
+          backgroundColor: 'rgba(15, 23, 42, 0.72)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 280px' }}>
+            <Bell size={20} color={stats.overdueCount > 0 ? '#FB7185' : '#FBBF24'} style={{ flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#F8FAFC' }}>
+                Notificações de Boletos (App aberto e fechado)
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {stats.overdueCount + stats.dueTodayCount + stats.dueSoonCount > 0 ? (
+                  <>
+                    Avisos ativos para <strong>{stats.overdueCount}</strong> vencido(s), <strong>{stats.dueTodayCount}</strong> vencendo hoje e{' '}
+                    <strong>{stats.dueSoonCount}</strong> nos próximos <strong>{alertDays} dias</strong> — para automaticamente ao marcar como pago.
+                  </>
+                ) : (
+                  <>Tudo pago dentro do prazo de alerta ({alertDays} dias). Nenhuma notificação pendente no momento.</>
+                )}
+              </div>
+              {pushFeedback && (
+                <div style={{ fontSize: '0.76rem', color: '#34D399', marginTop: '4px', fontWeight: 600 }}>
+                  {pushFeedback}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--bg-input)', padding: '5px 10px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Avisar antes:</span>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={alertDaysDraft}
+                onChange={(e) => setAlertDaysDraft(Number(e.target.value) || 1)}
+                style={{
+                  width: '54px',
+                  padding: '4px 6px',
+                  borderRadius: '6px',
+                  backgroundColor: '#0B1120',
+                  border: '1px solid var(--border-color)',
+                  color: '#F8FAFC',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  textAlign: 'center'
+                }}
+              />
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>dias</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleSaveAlertDays}
+                disabled={savingAlertDays}
+                style={{ padding: '4px 8px', fontSize: '0.74rem' }}
+              >
+                {savingAlertDays ? '...' : 'Salvar'}
+              </button>
+            </div>
+
+            {pushPerm !== 'granted' && (
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                onClick={handleEnableDevicePush}
+                disabled={pushBusy}
+              >
+                <Bell size={14} />
+                <span>Ativar neste Aparelho</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleTriggerAlertNow}
+              disabled={pushBusy}
+              title="Verificar boletos e enviar notificação push agora para os aparelhos autorizados"
+            >
+              <span>{pushBusy ? 'Enviando...' : 'Testar / Enviar Alerta'}</span>
+            </button>
           </div>
         </div>
       </div>

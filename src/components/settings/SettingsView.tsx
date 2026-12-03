@@ -397,13 +397,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="number"
                 min="1"
-                max="30"
+                max="60"
                 className="input"
                 value={payableAlertDays}
-                onChange={(e) => setPayableAlertDays(parseInt(e.target.value) || 3)}
+                onChange={(e) => setPayableAlertDays(parseInt(e.target.value) || 10)}
                 required
               />
-              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Avisar 3, 5 ou 7 dias antes</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Padrão: 10 dias (ex.: 5, 10 ou 15 dias antes)</span>
             </div>
           </div>
 

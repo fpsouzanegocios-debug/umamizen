@@ -70,7 +70,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   courier_base_rate: 8.00,
   freelancer_default_rate: 15.00,
   fixed_closed_day: 'tuesday',
-  payable_alert_days: 3,
+  payable_alert_days: 10,
   updated_at: new Date().toISOString()
 };
 
@@ -85,8 +85,16 @@ export const App: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [suppliesAlertCount, setSuppliesAlertCount] = useState<number>(0);
   const [supplyDeepLink, setSupplyDeepLink] = useState<{ subTab: SupplySubTab; itemId?: string | null } | null>(null);
-  const [inAppToast, setInAppToast] = useState<{ title: string; body: string; itemId?: string | null } | null>(null);
+  const [inAppToast, setInAppToast] = useState<{
+    title: string;
+    body: string;
+    itemId?: string | null;
+    targetTab?: 'supplies_control' | 'payables';
+    actionLabel?: string;
+  } | null>(null);
   const lastPushToastIdsRef = React.useRef<Set<string>>(new Set());
+  const lastPayableAlertSigRef = React.useRef<string>('');
+  const lastPayableSyncAtRef = React.useRef<number>(0);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isAppInstalled, setIsAppInstalled] = useState<boolean>(() => isAppMarkedInstalled());
   const [showInstallGuide, setShowInstallGuide] = useState<boolean>(() => shouldAutoShowInstallGuide());
@@ -294,6 +302,8 @@ export const App: React.FC = () => {
         } else if (isEmployeeSuppliesPortalUrl()) {
           setIsEmployeeSuppliesPortal(true);
           setActiveTab('supplies_control');
+        } else if (hash.includes('insumos-pagar') || hash.includes('payables')) {
+          setActiveTab('payables');
         } else if (hash.includes('controle-insumos')) {
           setActiveTab('supplies_control');
           const match = /compras\/([0-9a-f-]+)/i.exec(rawHash);
@@ -361,17 +371,26 @@ export const App: React.FC = () => {
       const data = event.data;
       if (!data) return;
       if (data.type === 'SUPPLY_PUSH_RECEIVED' && data.payload) {
+        const url = String(data.payload.url || '');
+        const isPayable = url.includes('insumos-pagar') || url.includes('payables');
         const itemId = data.payload.shopping_item_id || null;
         if (itemId) lastPushToastIdsRef.current.add(itemId);
         setInAppToast({
-          title: data.payload.title || 'Controle de Insumos',
+          title: data.payload.title || (isPayable ? 'Insumos / Pagar' : 'Controle de Insumos'),
           body: data.payload.body || '',
-          itemId
+          itemId,
+          targetTab: isPayable ? 'payables' : 'supplies_control',
+          actionLabel: isPayable ? 'Abrir Insumos / Pagar' : 'Abrir Lista de Compras'
         });
       } else if (data.type === 'NAVIGATE_SUPPLY') {
-        setActiveTab('supplies_control');
-        const match = /compras\/([0-9a-f-]+)/i.exec(data.url || '');
-        setSupplyDeepLink({ subTab: 'shopping', itemId: match ? match[1] : null });
+        const url = String(data.url || '');
+        if (url.includes('insumos-pagar') || url.includes('payables')) {
+          setActiveTab('payables');
+        } else {
+          setActiveTab('supplies_control');
+          const match = /compras\/([0-9a-f-]+)/i.exec(url);
+          setSupplyDeepLink({ subTab: 'shopping', itemId: match ? match[1] : null });
+        }
       }
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
@@ -416,6 +435,11 @@ export const App: React.FC = () => {
           if (typeof count === 'number') setSuppliesAlertCount(count);
         });
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'accounts_payable' }, () => {
+        supabase.from('accounts_payable').select('*').order('due_date', { ascending: true }).then(({ data }) => {
+          if (data) setPayables(data);
+        });
+      })
       .subscribe();
 
     supabase.from('supply_shopping_items').select('id', { count: 'exact', head: true }).eq('status', 'missing').then(({ count }) => {
@@ -426,6 +450,71 @@ export const App: React.FC = () => {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  useEffect(() => {
+    const canFinancial = Boolean(currentUser && (currentUser.is_owner || currentUser.can_access_financial));
+    if (!canFinancial || isLoading) return;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const limitDays = Number(settings.payable_alert_days || 10);
+
+    const overdue: AccountsPayable[] = [];
+    const dueSoon: AccountsPayable[] = [];
+
+    for (const p of payables) {
+      if (p.is_paid || p.status === 'paid') continue;
+      const due = new Date(p.due_date + 'T00:00:00');
+      const diff = Math.ceil((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      if (diff < 0) overdue.push(p);
+      else if (diff <= limitDays) dueSoon.push(p);
+    }
+
+    if (overdue.length === 0 && dueSoon.length === 0) {
+      lastPayableAlertSigRef.current = '';
+      setInAppToast((prev) => (prev?.targetTab === 'payables' ? null : prev));
+      return;
+    }
+
+    const sig = [
+      overdue.map((x) => x.id).join(','),
+      dueSoon.map((x) => x.id).join(','),
+      String(limitDays)
+    ].join('|');
+
+    if (lastPayableAlertSigRef.current !== sig) {
+      lastPayableAlertSigRef.current = sig;
+
+      const totalAlert = [...overdue, ...dueSoon].reduce((acc, x) => acc + Number(x.amount || 0), 0);
+      const totalFmt = `R$ ${totalAlert.toFixed(2).replace('.', ',')}`;
+      const title =
+        overdue.length > 0 && dueSoon.length > 0
+          ? `🚨 ${overdue.length} boleto(s) vencido(s) e ${dueSoon.length} a vencer`
+          : overdue.length > 0
+            ? `🚨 ${overdue.length} ${overdue.length === 1 ? 'boleto vencido' : 'boletos vencidos'} (${totalFmt})`
+            : `📅 ${dueSoon.length} ${dueSoon.length === 1 ? 'boleto vencendo em até' : 'boletos vencendo em até'} ${limitDays} dias`;
+
+      const firstItem = overdue[0] || dueSoon[0];
+      const body = `${firstItem.supplier}: ${firstItem.description} (Total pendente em alerta: ${totalFmt}). Marque como pago em Insumos/Pagar para encerrar os avisos.`;
+
+      setInAppToast({
+        title,
+        body,
+        targetTab: 'payables',
+        actionLabel: 'Abrir Insumos / Pagar'
+      });
+    }
+
+    const nowMs = Date.now();
+    if (nowMs - lastPayableSyncAtRef.current > 15 * 60 * 1000 && currentUser?.session_token) {
+      lastPayableSyncAtRef.current = nowMs;
+      supabase.functions
+        .invoke('payables-push-dispatcher', {
+          body: { action: 'check_payables', session_token: currentUser.session_token }
+        })
+        .catch(() => {});
+    }
+  }, [currentUser, isLoading, payables, settings.payable_alert_days]);
 
   const installGuideModal = (
     <InstallAppGuideModal
@@ -500,7 +589,7 @@ export const App: React.FC = () => {
   // Contadores de alerta para a barra lateral (vencidas ou vencendo dentro do prazo configurado)
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
-  const alertDaysLimit = settings.payable_alert_days || 3;
+  const alertDaysLimit = settings.payable_alert_days || 10;
 
   const payablesAlertCount = payables.filter((p) => {
     if (p.is_paid || p.status === 'paid') return false;
@@ -579,12 +668,16 @@ export const App: React.FC = () => {
                       type="button"
                       className="btn btn-gold btn-sm"
                       onClick={() => {
-                        setActiveTab('supplies_control');
-                        setSupplyDeepLink({ subTab: 'shopping', itemId: inAppToast.itemId || null });
+                        if (inAppToast.targetTab === 'payables') {
+                          setActiveTab('payables');
+                        } else {
+                          setActiveTab('supplies_control');
+                          setSupplyDeepLink({ subTab: 'shopping', itemId: inAppToast.itemId || null });
+                        }
                         setInAppToast(null);
                       }}
                     >
-                      Abrir Lista de Compras
+                      {inAppToast.actionLabel || 'Abrir Lista de Compras'}
                     </button>
                   </div>
                 </div>
@@ -707,6 +800,7 @@ export const App: React.FC = () => {
               isCreateModalOpen={isNewPayableModalOpen}
               onCloseCreateModal={() => setIsNewPayableModalOpen(false)}
               monthlyGoals={monthlyGoals}
+              currentUser={currentUser}
             />
           )}
 
