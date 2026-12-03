@@ -224,6 +224,8 @@ export interface AccountsPayable {
   linked_cash_id?: string;
   invoice_number?: string;
   invoice_date?: string;
+  barcode?: string | null;
+  nfe_key?: string | null;
   created_at: string;
   updated_at: string;
 }

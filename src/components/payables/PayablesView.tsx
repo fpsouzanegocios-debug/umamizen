@@ -22,11 +22,16 @@ import {
   AlertTriangle,
   FileText,
   Search,
-  Bell
+  Bell,
+  Bot,
+  Copy,
+  Barcode
 } from 'lucide-react';
 import { AccountsPayable, SystemSettings, DateRange, MonthlyGoal } from '../../types';
 import { AuthUser } from '../../lib/auth';
 import { getBrowserNotificationPermission, registerOrSyncCurrentDevice } from '../../lib/pushNotifications';
+import { parseSingleBarcodeInput } from '../../lib/boletoNfeParser';
+import { PayablesPdfChatModal } from './PayablesPdfChatModal';
 import { formatCurrency, formatDate } from '../../lib/formatters';
 import { isDateInRange } from '../../lib/dateUtils';
 import { supabase } from '../../lib/supabase';
@@ -122,8 +127,11 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<string>('Boleto');
   const [invoiceNumber, setInvoiceNumber] = useState<string>('');
   const [invoiceDate, setInvoiceDate] = useState<string>('');
+  const [barcode, setBarcode] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [customInstallments, setCustomInstallments] = useState<InstallmentRow[]>([]);
+  const [showPdfChatModal, setShowPdfChatModal] = useState<boolean>(false);
+  const [copiedBarcodeId, setCopiedBarcodeId] = useState<string | null>(null);
 
   // --- EDIT FORM STATES ---
   const [editSupplier, setEditSupplier] = useState<string>('');
@@ -134,6 +142,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   const [editPaymentMethod, setEditPaymentMethod] = useState<string>('Boleto');
   const [editInvoiceNumber, setEditInvoiceNumber] = useState<string>('');
   const [editInvoiceDate, setEditInvoiceDate] = useState<string>('');
+  const [editBarcode, setEditBarcode] = useState<string>('');
   const [editInstallmentNumber, setEditInstallmentNumber] = useState<number>(1);
   const [editTotalInstallments, setEditTotalInstallments] = useState<number>(1);
   const [editNotes, setEditNotes] = useState<string>('');
@@ -480,6 +489,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
     setEditPaymentMethod(p.payment_method || 'Boleto');
     setEditInvoiceNumber(p.invoice_number || '');
     setEditInvoiceDate(p.invoice_date || '');
+    setEditBarcode(p.barcode || '');
     setEditInstallmentNumber(p.installment_number || 1);
     setEditTotalInstallments(p.total_installments || 1);
     setEditNotes(p.notes || '');
@@ -504,6 +514,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
           payment_method: editPaymentMethod,
           invoice_number: editInvoiceNumber.trim() || null,
           invoice_date: editInvoiceDate || null,
+          barcode: editBarcode.trim() || null,
           installment_number: Number(editInstallmentNumber),
           total_installments: Number(editTotalInstallments),
           notes: editNotes.trim() || null,
@@ -709,6 +720,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
             category,
             invoice_number: invoiceNumber.trim() || null,
             invoice_date: invoiceDate || null,
+            barcode: numInstallments === 1 ? (barcode.trim() || null) : null,
             notes: notes.trim() || null
           });
         }
@@ -724,6 +736,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
       setInstallments(1);
       setInvoiceNumber('');
       setInvoiceDate('');
+      setBarcode('');
       setNotes('');
       setShowCreateModal(false);
       if (onCloseCreateModal) onCloseCreateModal();
@@ -754,6 +767,15 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
           {dateRange && onDateRangeChange && (
             <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
           )}
+          <button
+            type="button"
+            onClick={() => setShowPdfChatModal(true)}
+            className="btn btn-gold"
+            title="Enviar PDF da Nota Fiscal e/ou Boletos para separar tudo automaticamente"
+          >
+            <Bot size={16} />
+            <span>Enviar PDF (Nota / Boletos)</span>
+          </button>
           <button onClick={() => setShowCreateModal(true)} className="btn btn-primary">
             <Plus size={16} />
             <span>+ Nova Conta / Insumo</span>
@@ -1338,6 +1360,22 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
                     </td>
                     <td style={{ position: 'sticky', right: 0, zIndex: 10, backgroundColor: '#0F172A', boxShadow: '-4px 0 8px rgba(0, 0, 0, 0.4)', textAlign: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
+                        {p.barcode && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(p.barcode!);
+                              setCopiedBarcodeId(p.id);
+                              setTimeout(() => setCopiedBarcodeId(null), 2000);
+                            }}
+                            className={`btn btn-sm ${copiedBarcodeId === p.id ? 'btn-success' : 'btn-gold'}`}
+                            title={`Copiar código de barras: ${p.barcode}`}
+                            style={{ padding: '5px 8px', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            {copiedBarcodeId === p.id ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{copiedBarcodeId === p.id ? 'Copiado!' : 'Cód.'}</span>
+                          </button>
+                        )}
                         {!p.is_paid ? (
                           <button
                             type="button"
@@ -1558,6 +1596,25 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
                 </div>
               </div>
 
+              <div className="form-group">
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Barcode size={14} color="#38BDF8" />
+                  <span>Código de Barras / Linha Digitável</span>
+                </label>
+                <input
+                  type="text"
+                  className="input"
+                  style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}
+                  value={editBarcode}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const parsed = parseSingleBarcodeInput(raw);
+                    setEditBarcode(parsed ? parsed.linhaDigitavel : raw);
+                  }}
+                  placeholder="Cole a linha digitável do boleto (opcional)"
+                />
+              </div>
+
               {/* Status Pago Toggle */}
               <div style={{ 
                 backgroundColor: 'rgba(255, 255, 255, 0.03)', 
@@ -1674,6 +1731,35 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
                   <strong style={{ color: '#F8FAFC' }}>{payingPayable.category}</strong>
                 </div>
               </div>
+
+              {payingPayable.barcode && (
+                <div style={{
+                  marginTop: '10px',
+                  paddingTop: '10px',
+                  borderTop: '1px solid rgba(255,255,255,0.06)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{ fontSize: '0.74rem', fontFamily: 'monospace', color: '#38BDF8', wordBreak: 'break-all', flex: '1 1 220px' }}>
+                    {payingPayable.barcode}
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${copiedBarcodeId === payingPayable.id ? 'btn-success' : 'btn-gold'}`}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(payingPayable.barcode!);
+                      setCopiedBarcodeId(payingPayable.id);
+                      setTimeout(() => setCopiedBarcodeId(null), 2000);
+                    }}
+                  >
+                    {copiedBarcodeId === payingPayable.id ? <Check size={13} /> : <Copy size={13} />}
+                    <span>{copiedBarcodeId === payingPayable.id ? 'Código Copiado!' : 'Copiar Código'}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleConfirmPay}>
@@ -2216,6 +2302,33 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
                 </div>
               </div>
 
+              {Number(installments) === 1 && (
+                <div className="form-group">
+                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Barcode size={14} color="#38BDF8" />
+                    <span>Código de Barras / Linha Digitável (Opcional — preenche valor e vencimento)</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="input"
+                    style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}
+                    value={barcode}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const parsed = parseSingleBarcodeInput(raw);
+                      if (parsed) {
+                        setBarcode(parsed.linhaDigitavel);
+                        if (parsed.amount && (!amount || amount <= 0)) setAmount(parsed.amount);
+                        if (parsed.dueDate) setDueDate(parsed.dueDate);
+                      } else {
+                        setBarcode(raw);
+                      }
+                    }}
+                    placeholder="Cole os 47 ou 48 dígitos do boleto..."
+                  />
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
                 <button 
                   type="button" 
@@ -2300,6 +2413,15 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* 6. ASSISTENTE / CHAT DE PDF DE NOTAS E BOLETOS */}
+      <PayablesPdfChatModal
+        isOpen={showPdfChatModal}
+        categories={PAYABLE_CATEGORIES}
+        sessionToken={currentUser?.session_token}
+        onClose={() => setShowPdfChatModal(false)}
+        onSuccess={onRefresh}
+      />
     </div>
   );
 };
