@@ -70,7 +70,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   courier_base_rate: 8.00,
   freelancer_default_rate: 15.00,
   fixed_closed_day: 'tuesday',
-  payable_alert_days: 10,
+  payable_alert_days: 1,
   updated_at: new Date().toISOString()
 };
 
@@ -78,7 +78,9 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => authService.getCurrentUser());
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const u = authService.getCurrentUser();
+    const h = typeof window !== 'undefined' ? (window.location.hash || '').toLowerCase() : '';
     if (isEmployeeSuppliesPortalUrl() || (u && !u.is_owner && !u.can_access_financial)) return 'supplies_control';
+    if (h.includes('insumos-pagar') || h.includes('payables')) return 'payables';
     return 'dashboard';
   });
   const [isEmployeeSuppliesPortal, setIsEmployeeSuppliesPortal] = useState<boolean>(() => isEmployeeSuppliesPortalUrl());
@@ -382,6 +384,8 @@ export const App: React.FC = () => {
           targetTab: isPayable ? 'payables' : 'supplies_control',
           actionLabel: isPayable ? 'Abrir Insumos / Pagar' : 'Abrir Lista de Compras'
         });
+      } else if (data.type === 'NAVIGATE_PAYABLES') {
+        setActiveTab('payables');
       } else if (data.type === 'NAVIGATE_SUPPLY') {
         const url = String(data.url || '');
         if (url.includes('insumos-pagar') || url.includes('payables')) {
@@ -457,7 +461,7 @@ export const App: React.FC = () => {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const limitDays = Number(settings.payable_alert_days || 10);
+    const limitDays = Number(settings.payable_alert_days ?? 1);
 
     const overdue: AccountsPayable[] = [];
     const dueSoon: AccountsPayable[] = [];
@@ -485,17 +489,22 @@ export const App: React.FC = () => {
     if (lastPayableAlertSigRef.current !== sig) {
       lastPayableAlertSigRef.current = sig;
 
-      const totalAlert = [...overdue, ...dueSoon].reduce((acc, x) => acc + Number(x.amount || 0), 0);
-      const totalFmt = `R$ ${totalAlert.toFixed(2).replace('.', ',')}`;
+      const fmtMoney = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
+      const listBills = [...overdue, ...dueSoon];
+      const totalAlert = listBills.reduce((acc, x) => acc + Number(x.amount || 0), 0);
       const title =
         overdue.length > 0 && dueSoon.length > 0
-          ? `🚨 ${overdue.length} boleto(s) vencido(s) e ${dueSoon.length} a vencer`
+          ? `🚨 ${overdue.length} vencido(s) e ${dueSoon.length} a vencer (${fmtMoney(totalAlert)})`
           : overdue.length > 0
-            ? `🚨 ${overdue.length} ${overdue.length === 1 ? 'boleto vencido' : 'boletos vencidos'} (${totalFmt})`
-            : `📅 ${dueSoon.length} ${dueSoon.length === 1 ? 'boleto vencendo em até' : 'boletos vencendo em até'} ${limitDays} dias`;
+            ? `🚨 ${overdue.length} ${overdue.length === 1 ? 'boleto vencido' : 'boletos vencidos'} — Total ${fmtMoney(totalAlert)}`
+            : `📅 ${dueSoon.length} ${dueSoon.length === 1 ? 'boleto a vencer' : 'boletos a vencer'} — Total ${fmtMoney(totalAlert)}`;
 
-      const firstItem = overdue[0] || dueSoon[0];
-      const body = `${firstItem.supplier}: ${firstItem.description} (Total pendente em alerta: ${totalFmt}). Marque como pago em Insumos/Pagar para encerrar os avisos.`;
+      const summaryParts = listBills
+        .slice(0, 3)
+        .map((b) => `${b.supplier} (${b.description}): ${fmtMoney(Number(b.amount || 0))}`);
+      const body =
+        summaryParts.join(' | ') +
+        (listBills.length > 3 ? ` e +${listBills.length - 3} boleto(s)` : '');
 
       setInAppToast({
         title,
@@ -589,7 +598,7 @@ export const App: React.FC = () => {
   // Contadores de alerta para a barra lateral (vencidas ou vencendo dentro do prazo configurado)
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
-  const alertDaysLimit = settings.payable_alert_days || 10;
+  const alertDaysLimit = settings.payable_alert_days ?? 1;
 
   const payablesAlertCount = payables.filter((p) => {
     if (p.is_paid || p.status === 'paid') return false;

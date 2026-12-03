@@ -153,7 +153,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   const [editGoalValue, setEditGoalValue] = useState<number>(35000);
   const [isSavingGoal, setIsSavingGoal] = useState<boolean>(false);
 
-  const alertDays = Number(settings.payable_alert_days) || 10;
+  const alertDays = Number(settings.payable_alert_days ?? 1);
   const [alertDaysDraft, setAlertDaysDraft] = useState<number>(alertDays);
   const [savingAlertDays, setSavingAlertDays] = useState<boolean>(false);
   const [pushPerm, setPushPerm] = useState<string>(() => getBrowserNotificationPermission());
@@ -161,7 +161,7 @@ export const PayablesView: React.FC<PayablesViewProps> = ({
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    setAlertDaysDraft(Number(settings.payable_alert_days) || 10);
+    setAlertDaysDraft(Number(settings.payable_alert_days ?? 1));
   }, [settings.payable_alert_days]);
 
   const triggerPayablesPushSync = async (force = false) => {

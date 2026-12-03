@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sushi-gestao-v3';
+const CACHE_NAME = 'sushi-gestao-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -90,6 +90,7 @@ self.addEventListener('push', (event) => {
       vibrate: [200, 100, 200],
       data: {
         url: payload.url || '/#controle-insumos/compras/',
+        target_tab: payload.target_tab || null,
         shopping_item_id: payload.shopping_item_id || null
       }
     });
@@ -98,7 +99,15 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/#controle-insumos/compras/';
+  const rawData = event.notification.data || {};
+  const targetUrl = rawData.url || '/#controle-insumos/compras/';
+  const isPayables =
+    rawData.target_tab === 'payables' ||
+    String(targetUrl).includes('insumos-pagar') ||
+    String(targetUrl).includes('payables');
+  const resolvedPath = isPayables ? '/#insumos-pagar' : targetUrl;
+  const fullTargetUrl = new URL(resolvedPath, self.location.origin).href;
+  const msgType = isPayables ? 'NAVIGATE_PAYABLES' : 'NAVIGATE_SUPPLY';
 
   event.waitUntil((async () => {
     const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -106,16 +115,16 @@ self.addEventListener('notificationclick', (event) => {
     for (const client of clientList) {
       if ('focus' in client) {
         await client.focus();
-        client.postMessage({ type: 'NAVIGATE_SUPPLY', url: targetUrl });
+        client.postMessage({ type: msgType, url: fullTargetUrl });
         if ('navigate' in client) {
-          try { await client.navigate(targetUrl); } catch { /* handled via postMessage */ }
+          try { await client.navigate(fullTargetUrl); } catch { /* handled via postMessage */ }
         }
         return;
       }
     }
 
     if (self.clients.openWindow) {
-      await self.clients.openWindow(targetUrl);
+      await self.clients.openWindow(fullTargetUrl);
     }
   })());
 });
