@@ -45,6 +45,18 @@ import { LoginView } from './components/auth/LoginView';
 import { EmployeeSuppliesLoginView } from './components/auth/EmployeeSuppliesLoginView';
 import { authService, AuthUser, isEmployeeSuppliesPortalUrl } from './lib/auth';
 import { registerOrSyncCurrentDevice } from './lib/pushNotifications';
+import {
+  InstallAppGuideModal,
+  BeforeInstallPromptEvent
+} from './components/pwa/InstallAppGuideModal';
+import {
+  detectMobileInstallEnvironment,
+  isAppMarkedInstalled,
+  markAppInstalled,
+  dismissInstallGuideForSession,
+  checkRelatedInstalledApps,
+  shouldAutoShowInstallGuide
+} from './lib/pwaInstall';
 import { Bell, X } from 'lucide-react';
 
 const DEFAULT_SETTINGS: SystemSettings = {
@@ -75,6 +87,49 @@ export const App: React.FC = () => {
   const [supplyDeepLink, setSupplyDeepLink] = useState<{ subTab: SupplySubTab; itemId?: string | null } | null>(null);
   const [inAppToast, setInAppToast] = useState<{ title: string; body: string; itemId?: string | null } | null>(null);
   const lastPushToastIdsRef = React.useRef<Set<string>>(new Set());
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(() => isAppMarkedInstalled());
+  const [showInstallGuide, setShowInstallGuide] = useState<boolean>(() => shouldAutoShowInstallGuide());
+
+  useEffect(() => {
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const onAppInstalled = () => {
+      markAppInstalled();
+      setIsAppInstalled(true);
+      setShowInstallGuide(false);
+      setDeferredInstallPrompt(null);
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+
+    checkRelatedInstalledApps().then((installed) => {
+      if (installed) {
+        setIsAppInstalled(true);
+        setShowInstallGuide(false);
+      }
+    });
+
+    const mql = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
+    const onDisplayModeChange = (ev: MediaQueryListEvent) => {
+      if (ev.matches) {
+        markAppInstalled();
+        setIsAppInstalled(true);
+        setShowInstallGuide(false);
+      }
+    };
+    mql?.addEventListener?.('change', onDisplayModeChange);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      mql?.removeEventListener?.('change', onDisplayModeChange);
+    };
+  }, []);
 
   const handleLogout = async () => {
     await authService.logout();
@@ -372,21 +427,41 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const installGuideModal = (
+    <InstallAppGuideModal
+      isOpen={showInstallGuide && !isAppInstalled}
+      deferredPrompt={deferredInstallPrompt}
+      onClearDeferredPrompt={() => setDeferredInstallPrompt(null)}
+      onMarkInstalled={() => {
+        markAppInstalled();
+        setIsAppInstalled(true);
+        setShowInstallGuide(false);
+      }}
+      onDismissForSession={() => {
+        dismissInstallGuideForSession();
+        setShowInstallGuide(false);
+      }}
+    />
+  );
+
   // Se rota de motoboy ativa ou aba de motoboy selecionada, exibe o portal do entregador
   if (isCourierPortalRoute || activeTab === 'courier_portal') {
     return (
-      <CourierPortalView
-        couriers={couriers}
-        deliveries={deliveries}
-        orders={orders}
-        neighborhoodRates={neighborhoodRates}
-        onBackToMain={() => {
-          window.location.hash = '';
-          setIsCourierPortalRoute(false);
-          setActiveTab('couriers');
-        }}
-        onRefreshData={fetchAllData}
-      />
+      <>
+        <CourierPortalView
+          couriers={couriers}
+          deliveries={deliveries}
+          orders={orders}
+          neighborhoodRates={neighborhoodRates}
+          onBackToMain={() => {
+            window.location.hash = '';
+            setIsCourierPortalRoute(false);
+            setActiveTab('couriers');
+          }}
+          onRefreshData={fetchAllData}
+        />
+        {installGuideModal}
+      </>
     );
   }
 
@@ -394,23 +469,29 @@ export const App: React.FC = () => {
   if (!currentUser) {
     if (isEmployeeSuppliesPortal) {
       return (
-        <EmployeeSuppliesLoginView
-          onLoginSuccess={(user) => {
-            setCurrentUser(user);
-            setActiveTab('supplies_control');
-          }}
-        />
+        <>
+          <EmployeeSuppliesLoginView
+            onLoginSuccess={(user) => {
+              setCurrentUser(user);
+              setActiveTab('supplies_control');
+            }}
+          />
+          {installGuideModal}
+        </>
       );
     }
     return (
-      <LoginView
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-          if (!user.is_owner && !user.can_access_financial) {
-            setActiveTab('supplies_control');
-          }
-        }}
-      />
+      <>
+        <LoginView
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            if (!user.is_owner && !user.can_access_financial) {
+              setActiveTab('supplies_control');
+            }
+          }}
+        />
+        {installGuideModal}
+      </>
     );
   }
 
@@ -532,6 +613,8 @@ export const App: React.FC = () => {
           selectedYear={activeCategoryRange ? activeCategoryRange.startDate.getFullYear() : 2026}
           currentUser={currentUser}
           onLogout={handleLogout}
+          showInstallButton={!isAppInstalled && (Boolean(deferredInstallPrompt) || detectMobileInstallEnvironment().isMobile)}
+          onOpenInstallGuide={() => setShowInstallGuide(true)}
         />
 
         {/* View Switcher */}
@@ -728,6 +811,7 @@ export const App: React.FC = () => {
         neighborhoodAliases={neighborhoodAliases}
         initialTab={importModalTab}
       />
+      {installGuideModal}
     </div>
   );
 };

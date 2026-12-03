@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   Menu, 
   UploadCloud, 
@@ -32,6 +32,8 @@ interface HeaderProps {
   selectedYear?: number;
   currentUser?: AuthUser | null;
   onLogout?: () => void;
+  showInstallButton?: boolean;
+  onOpenInstallGuide?: () => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -58,29 +60,12 @@ export const Header: React.FC<HeaderProps> = ({
   dateRange,
   onDateRangeChange,
   currentUser,
-  onLogout
+  onLogout,
+  showInstallButton = false,
+  onOpenInstallGuide
 }) => {
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showMobileActions, setShowMobileActions] = useState<boolean>(false);
   const canFinancial = Boolean(currentUser?.is_owner || currentUser?.can_access_financial);
-
-  useEffect(() => {
-    const handler = (e: any) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setDeferredPrompt(null);
-    }
-  };
 
   return (
     <>
@@ -167,11 +152,11 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right side Desktop Actions */}
         <div className="header-desktop-actions">
-          {deferredPrompt && (
+          {showInstallButton && onOpenInstallGuide && (
             <button
-              onClick={handleInstallClick}
+              onClick={onOpenInstallGuide}
               className="btn btn-gold btn-sm"
-              title="Instalar aplicativo no computador ou celular"
+              title="Como baixar e instalar o aplicativo no celular"
             >
               <span>📲 Instalar App</span>
             </button>
@@ -254,15 +239,15 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right side Mobile Actions: Compact, Single-Row */}
         <div className="header-mobile-right">
-          {deferredPrompt && (
+          {showInstallButton && onOpenInstallGuide && (
             <button
-              onClick={handleInstallClick}
+              onClick={onOpenInstallGuide}
               className="btn btn-gold btn-sm"
               style={{ padding: '6px 9px', fontSize: '0.75rem' }}
-              title="Instalar App no Celular"
+              title="Como baixar e instalar o aplicativo no celular"
             >
               <Smartphone size={14} />
-              <span>App</span>
+              <span>Baixar App</span>
             </button>
           )}
 
