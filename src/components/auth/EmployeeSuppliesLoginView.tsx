@@ -12,12 +12,10 @@ interface LoginProfile {
 
 interface Props {
   onLoginSuccess: (user: AuthUser) => void;
-  onSwitchToAdminLogin: () => void;
 }
 
 export const EmployeeSuppliesLoginView: React.FC<Props> = ({
-  onLoginSuccess,
-  onSwitchToAdminLogin
+  onLoginSuccess
 }) => {
   const [profiles, setProfiles] = useState<LoginProfile[]>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(true);
@@ -28,6 +26,7 @@ export const EmployeeSuppliesLoginView: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    document.title = 'Umami Zen • Portal da Equipe (Insumos)';
     let active = true;
     supabase.rpc('supply_list_login_profiles').then(({ data }) => {
       if (!active) return;
@@ -129,7 +128,7 @@ export const EmployeeSuppliesLoginView: React.FC<Props> = ({
                 fontSize: '0.8rem',
                 color: '#FDE68A'
               }}>
-                Nenhum funcionário cadastrado ainda. Peça ao Felipe para cadastrar sua conta em <strong>Controle de Insumos → Funcionários e Permissões</strong>.
+                Nenhum funcionário cadastrado ainda. Solicite ao administrador o cadastro da sua conta em <strong>Controle de Insumos → Funcionários e Permissões</strong>.
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: '8px' }}>
@@ -199,16 +198,6 @@ export const EmployeeSuppliesLoginView: React.FC<Props> = ({
             <ArrowRight size={18} />
           </button>
         </form>
-
-        <div style={{ marginTop: '18px', textAlign: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
-          <button
-            type="button"
-            style={{ background: 'none', border: 'none', color: '#94A3B8', fontSize: '0.78rem', cursor: 'pointer', textDecoration: 'underline' }}
-            onClick={onSwitchToAdminLogin}
-          >
-            Entrar na conta do Felipe (E-mail e Senha)
-          </button>
-        </div>
       </div>
     </div>
   );

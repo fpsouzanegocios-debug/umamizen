@@ -399,10 +399,6 @@ export const App: React.FC = () => {
             setCurrentUser(user);
             setActiveTab('supplies_control');
           }}
-          onSwitchToAdminLogin={() => {
-            window.history.replaceState(null, '', '/');
-            setIsEmployeeSuppliesPortal(false);
-          }}
         />
       );
     }

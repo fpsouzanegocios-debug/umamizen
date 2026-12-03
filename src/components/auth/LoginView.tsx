@@ -1,37 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Fish, 
   Lock, 
   Mail, 
   Eye, 
   EyeOff, 
   ShieldCheck, 
   AlertCircle, 
-  ArrowRight,
-  Sparkles,
-  Users,
-  User
+  ArrowRight
 } from 'lucide-react';
 import { authService, AuthUser } from '../../lib/auth';
-import { supabase } from '../../lib/supabase';
-
-interface LoginProfile {
-  id: string;
-  name: string;
-  role_title: string;
-  is_owner: boolean;
-}
 
 interface LoginViewProps {
   onLoginSuccess: (user: AuthUser) => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
-  const [loginMode, setLoginMode] = useState<'owner' | 'team'>('owner');
-  const [profiles, setProfiles] = useState<LoginProfile[]>([]);
-  const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [selectedProfileId, setSelectedProfileId] = useState('');
-
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -42,34 +25,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     document.title = 'Umami Zen - Gestão Financeira e Operacional';
   }, []);
 
-  useEffect(() => {
-    if (loginMode !== 'team') return;
-    let active = true;
-    setLoadingProfiles(true);
-    supabase.rpc('supply_list_login_profiles').then(({ data }) => {
-      if (!active) return;
-      const list = Array.isArray(data) ? (data as LoginProfile[]) : [];
-      setProfiles(list);
-      if (list.length > 0 && !list.some((p) => p.id === selectedProfileId)) {
-        const emp = list.find((p) => !p.is_owner);
-        setSelectedProfileId(emp ? emp.id : list[0].id);
-      }
-      setLoadingProfiles(false);
-    });
-    return () => { active = false; };
-  }, [loginMode]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (loginMode === 'owner' && !email.trim()) {
+    if (!email.trim()) {
       setError('Por favor, informe seu e-mail de acesso.');
-      return;
-    }
-
-    if (loginMode === 'team' && !selectedProfileId) {
-      setError('Por favor, selecione o seu usuário na lista.');
       return;
     }
 
@@ -81,9 +42,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setLoading(true);
 
     try {
-      const user = loginMode === 'team'
-        ? await authService.loginByProfileId(selectedProfileId, password)
-        : await authService.login(email, password);
+      const user = await authService.login(email, password);
       onLoginSuccess(user);
     } catch (err: any) {
       setError(err?.message || 'Falha ao autenticar. Verifique suas credenciais.');
@@ -214,178 +173,64 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           </div>
         )}
 
-        {/* Seletor de Modo: Felipe (E-mail) vs Equipe (Usuário + Senha) */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '8px',
-          padding: '5px',
-          borderRadius: '12px',
-          backgroundColor: '#0F172A',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          marginBottom: '20px'
-        }}>
-          <button
-            type="button"
-            onClick={() => { setLoginMode('owner'); setError(null); }}
-            style={{
-              padding: '10px 8px',
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              backgroundColor: loginMode === 'owner' ? 'rgba(244, 63, 94, 0.2)' : 'transparent',
-              color: loginMode === 'owner' ? '#FB7185' : '#94A3B8'
-            }}
-          >
-            <Mail size={14} />
-            <span>Felipe (E-mail)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { setLoginMode('team'); setError(null); }}
-            style={{
-              padding: '10px 8px',
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              backgroundColor: loginMode === 'team' ? 'rgba(245, 158, 11, 0.2)' : 'transparent',
-              color: loginMode === 'team' ? '#FBBF24' : '#94A3B8'
-            }}
-          >
-            <Users size={14} />
-            <span>Equipe (Só Senha)</span>
-          </button>
-        </div>
-
         {/* Formulário de Login */}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {loginMode === 'owner' ? (
-            /* E-mail (Conta do Felipe / Admin) */
-            <div>
-              <label style={{
-                display: 'block',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                color: '#CBD5E1',
-                marginBottom: '8px',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em'
-              }}>
-                E-mail de Acesso
-              </label>
-              <div style={{
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center'
-              }}>
-                <Mail 
-                  size={18} 
-                  style={{
-                    position: 'absolute',
-                    left: '14px',
-                    color: '#64748B',
-                    pointerEvents: 'none'
-                  }} 
-                />
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  placeholder="seu.email@exemplo.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '12px 14px 12px 42px',
-                    backgroundColor: '#0F172A',
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    borderRadius: '12px',
-                    color: '#FFFFFF',
-                    fontSize: '0.92rem',
-                    outline: 'none',
-                    transition: 'all 0.2s ease'
-                  }}
-                  onFocus={(e) => {
-                    e.target.style.borderColor = '#F43F5E';
-                    e.target.style.boxShadow = '0 0 0 3px rgba(244, 63, 94, 0.2)';
-                  }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = 'rgba(255, 255, 255, 0.12)';
-                    e.target.style.boxShadow = 'none';
-                  }}
-                />
-              </div>
+          {/* E-mail de Acesso */}
+          <div>
+            <label style={{
+              display: 'block',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: '#CBD5E1',
+              marginBottom: '8px',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em'
+            }}>
+              E-mail de Acesso
+            </label>
+            <div style={{
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center'
+            }}>
+              <Mail 
+                size={18} 
+                style={{
+                  position: 'absolute',
+                  left: '14px',
+                  color: '#64748B',
+                  pointerEvents: 'none'
+                }} 
+              />
+              <input
+                type="email"
+                required
+                autoFocus
+                placeholder="seu.email@exemplo.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '12px 14px 12px 42px',
+                  backgroundColor: '#0F172A',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  borderRadius: '12px',
+                  color: '#FFFFFF',
+                  fontSize: '0.92rem',
+                  outline: 'none',
+                  transition: 'all 0.2s ease'
+                }}
+                onFocus={(e) => {
+                  e.target.style.borderColor = '#F43F5E';
+                  e.target.style.boxShadow = '0 0 0 3px rgba(244, 63, 94, 0.2)';
+                }}
+                onBlur={(e) => {
+                  e.target.style.borderColor = 'rgba(255, 255, 255, 0.12)';
+                  e.target.style.boxShadow = 'none';
+                }}
+              />
             </div>
-          ) : (
-            /* Seleção de Usuário da Equipe (Sem E-mail, Somente Senha) */
-            <div>
-              <label style={{
-                display: 'block',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                color: '#CBD5E1',
-                marginBottom: '8px',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em'
-              }}>
-                Selecione o Usuário
-              </label>
-              {loadingProfiles ? (
-                <div style={{ padding: '12px', textAlign: 'center', color: '#94A3B8', fontSize: '0.84rem' }}>
-                  Carregando usuários...
-                </div>
-              ) : profiles.length === 0 ? (
-                <div style={{
-                  padding: '12px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                  border: '1px solid rgba(245, 158, 11, 0.3)',
-                  color: '#FDE68A',
-                  fontSize: '0.8rem'
-                }}>
-                  Nenhum outro usuário cadastrado ainda. Entre como Felipe para cadastrar a equipe.
-                </div>
-              ) : (
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <User size={18} style={{ position: 'absolute', left: '14px', color: '#FBBF24', pointerEvents: 'none' }} />
-                  <select
-                    value={selectedProfileId}
-                    onChange={(e) => setSelectedProfileId(e.target.value)}
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '12px 14px 12px 42px',
-                      backgroundColor: '#0F172A',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      borderRadius: '12px',
-                      color: '#FFFFFF',
-                      fontSize: '0.94rem',
-                      fontWeight: 600,
-                      outline: 'none'
-                    }}
-                  >
-                    {profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {p.role_title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          )}
+          </div>
 
           {/* Senha */}
           <div>
