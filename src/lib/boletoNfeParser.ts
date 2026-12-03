@@ -255,6 +255,84 @@ export function parseNfeAccessKey44(digits44: string): { nfeKey: string; invoice
   };
 }
 
+export interface BarcodeDiagnostic {
+  digits: string;
+  digitsCount: number;
+  expectedDigits: 47 | 48;
+  isValid: boolean;
+  c1Ok: boolean | null;
+  c2Ok: boolean | null;
+  c3Ok: boolean | null;
+  guessedAmount: number | null;
+  guessedDueDate: string | null;
+  formattedPreview: string;
+  message: string;
+}
+
+/**
+ * Diagnostica um código digitado ou colado manualmente, indicando contagem e blocos válidos.
+ */
+export function diagnoseBarcodeInput(input: string): BarcodeDiagnostic {
+  const digits = (input || '').replace(/\D/g, '');
+  const expectedDigits: 47 | 48 = digits.startsWith('8') ? 48 : 47;
+  const parsed = parseSingleBarcodeInput(digits);
+
+  const c1Ok = digits.length >= 10 && expectedDigits === 47
+    ? febrabanMod10(digits.slice(0, 9)) === Number(digits[9])
+    : null;
+  const c2Ok = digits.length >= 21 && expectedDigits === 47
+    ? febrabanMod10(digits.slice(10, 20)) === Number(digits[20])
+    : null;
+  const c3Ok = digits.length >= 32 && expectedDigits === 47
+    ? febrabanMod10(digits.slice(21, 31)) === Number(digits[31])
+    : null;
+
+  let guessedAmount: number | null = parsed?.amount ?? null;
+  let guessedDueDate: string | null = parsed?.dueDate ?? null;
+
+  if (!parsed && digits.length >= 14 && expectedDigits === 47) {
+    const val = Number(digits.slice(-10)) / 100;
+    if (Number.isFinite(val) && val > 0 && val < 500000) {
+      guessedAmount = Math.round(val * 100) / 100;
+    }
+    const candidateDate = decodeFebrabanDueDate(digits.slice(-14, -10));
+    if (candidateDate && candidateDate >= '2025-01-01' && candidateDate <= '2032-12-31') {
+      guessedDueDate = candidateDate;
+    }
+  }
+
+  let message = '';
+  if (parsed) {
+    message = `Código validado (${digits.length} dígitos).`;
+  } else if (digits.length > 0) {
+    const diff = digits.length - expectedDigits;
+    const diffMsg = diff > 0
+      ? `(${diff} dígito(s) a mais — esperado ${expectedDigits})`
+      : diff < 0
+        ? `(faltam ${Math.abs(diff)} dígito(s) — esperado ${expectedDigits})`
+        : `(47/48 dígitos, mas dígito verificador não conferiu)`;
+    const blocks: string[] = [];
+    if (c1Ok !== null) blocks.push(`Bloco 1 ${c1Ok ? '✓' : '✗'}`);
+    if (c2Ok !== null) blocks.push(`Bloco 2 ${c2Ok ? '✓' : '✗'}`);
+    if (c3Ok !== null) blocks.push(`Bloco 3 ${c3Ok ? '✓' : '✗'}`);
+    message = `Digitados ${digits.length} dígitos ${diffMsg}${blocks.length ? ` • ${blocks.join(' • ')}` : ''}.`;
+  }
+
+  return {
+    digits,
+    digitsCount: digits.length,
+    expectedDigits,
+    isValid: Boolean(parsed),
+    c1Ok,
+    c2Ok,
+    c3Ok,
+    guessedAmount,
+    guessedDueDate,
+    formattedPreview: digits.length === 47 && expectedDigits === 47 ? formatLinha47(digits) : digits,
+    message
+  };
+}
+
 /**
  * Decodifica qualquer código de barras ou linha digitável digitado ou colado pelo usuário.
  */
@@ -623,7 +701,12 @@ export async function analyzePayablesDocuments(
     if (pastedBoletos.length > 0) {
       summaryMessages.push(`Identificado(s) ${pastedBoletos.length} código(s) de barras no texto colado.`);
     } else if (files.length === 0) {
-      warnings.push('Nenhum código de barras válido de 47 ou 48 dígitos foi encontrado no texto colado.');
+      const diag = diagnoseBarcodeInput(pastedText);
+      warnings.push(
+        diag.digitsCount > 0
+          ? `${diag.message} Confira os números digitados ou clique em "Usar código digitado assim mesmo".`
+          : 'Nenhum código de barras encontrado no texto colado.'
+      );
     }
   }
 

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   analyzePayablesDocuments,
+  diagnoseBarcodeInput,
   DocumentAnalysisResult,
   ParsedPayableDraft,
   parseSingleBarcodeInput
@@ -205,6 +206,30 @@ export const PayablesPdfChatModal: React.FC<PayablesPdfChatModalProps> = ({
     }
   };
 
+  const liveDiag = pastedText.trim() ? diagnoseBarcodeInput(pastedText) : null;
+
+  const handleUseTypedFallback = () => {
+    if (!liveDiag || liveDiag.digitsCount < 10) return;
+    const todayIso = new Date().toISOString().split('T')[0];
+    setDrafts([
+      {
+        id: `typed-${Date.now()}`,
+        supplier: '',
+        description: 'Boleto digitado',
+        category: categories[0] || 'Insumos (Geral)',
+        invoiceNumber: '',
+        invoiceDate: '',
+        dueDate: liveDiag.guessedDueDate || todayIso,
+        amount: liveDiag.guessedAmount ?? 0,
+        barcode: liveDiag.formattedPreview,
+        nfeKey: '',
+        paymentMethod: 'Boleto',
+        sourceLabel: liveDiag.isValid ? 'Código validado Febraban' : 'Digitado manualmente (confira os dígitos)',
+        barcodeVerified: liveDiag.isValid
+      }
+    ]);
+  };
+
   return (
     <div className="modal-overlay" style={{ zIndex: 1100, padding: '14px' }} onClick={onClose}>
       <div
@@ -308,19 +333,25 @@ export const PayablesPdfChatModal: React.FC<PayablesPdfChatModalProps> = ({
           </div>
         )}
 
-        {/* Campo opcional para colar código ou mensagem do WhatsApp */}
+        {/* Campo para digitar ou colar código / mensagem do WhatsApp */}
         <div style={{ marginBottom: '14px' }}>
           <label className="form-label" style={{ fontSize: '0.78rem' }}>
-            Ou cole texto / linha digitável do WhatsApp / e-mail:
+            Ou digite / cole o código de barras ou mensagem do WhatsApp:
           </label>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
             <textarea
               className="input"
               rows={2}
-              placeholder="Cole aqui a linha digitável (47 ou 48 dígitos) ou a mensagem inteira do fornecedor..."
+              placeholder="Digite ou cole os 47 ou 48 dígitos do boleto (ou a mensagem do fornecedor)..."
               value={pastedText}
-              onChange={(e) => setPastedText(e.target.value)}
-              style={{ flex: 1, fontSize: '0.82rem', resize: 'vertical' }}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPastedText(val);
+                if (parseSingleBarcodeInput(val)) {
+                  runAnalysis(selectedFiles, val);
+                }
+              }}
+              style={{ flex: 1, fontSize: '0.84rem', fontFamily: 'monospace', resize: 'vertical' }}
             />
             <button
               type="button"
@@ -332,6 +363,30 @@ export const PayablesPdfChatModal: React.FC<PayablesPdfChatModalProps> = ({
               {analyzing ? 'Lendo...' : 'Analisar Texto'}
             </button>
           </div>
+          {liveDiag && liveDiag.digitsCount > 0 && (
+            <div style={{
+              marginTop: '6px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              fontSize: '0.75rem',
+              color: liveDiag.isValid ? '#34D399' : '#FBBF24'
+            }}>
+              <span>{liveDiag.message}</span>
+              {!liveDiag.isValid && liveDiag.digitsCount >= 14 && drafts.length === 0 && (
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  style={{ padding: '3px 10px', fontSize: '0.74rem' }}
+                  onClick={handleUseTypedFallback}
+                >
+                  Usar código digitado assim mesmo
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Resposta do Assistente */}
