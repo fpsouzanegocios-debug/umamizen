@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sushi-gestao-v2';
+const CACHE_NAME = 'sushi-gestao-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -27,6 +27,20 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (event.request.url.includes('supabase.co') || event.request.url.includes('/api/')) return;
+
+  const isHtmlNav = event.request.mode === 'navigate' || event.request.headers.get('accept')?.includes('text/html');
+  if (isHtmlNav) {
+    event.respondWith(
+      fetch(event.request)
+        .then((resp) => {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
+          return resp;
+        })
+        .catch(() => caches.match(event.request).then((c) => c || caches.match('/index.html')))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request))
