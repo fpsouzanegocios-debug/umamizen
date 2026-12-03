@@ -98,10 +98,8 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
 
   const openCreate = (prefill?: { name?: string; phone?: string; freelancerId?: string }) => {
     setEditingUser(null);
-    const cleanFirst = (prefill?.name || '')
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     setName(prefill?.name || '');
-    setEmail(cleanFirst ? `${cleanFirst}@umamizen.com` : '');
+    setEmail('');
     setPhone(prefill?.phone || '');
     setRoleTitle('Cozinha / Sushiman');
     setPassword(generateProvisionalPassword());
@@ -154,7 +152,7 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
         const { data, error } = await supabase.rpc('supply_create_employee', {
           p_session_token: currentUser.session_token,
           p_name: name.trim(),
-          p_email: email.trim().toLowerCase(),
+          p_email: email.trim() ? email.trim().toLowerCase() : null,
           p_phone: phone.trim() || null,
           p_role_title: roleTitle.trim() || 'Funcionário',
           p_password: cleanPwd,
@@ -165,7 +163,7 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
         if (error) throw error;
         setCreatedCredentials({
           name: name.trim(),
-          email: email.trim().toLowerCase(),
+          email: data?.email || email.trim().toLowerCase(),
           password: cleanPwd,
           inviteCode: data?.invite_code,
           accessLink: buildPersonalSupplyLink(data?.access_link_token)
@@ -590,8 +588,15 @@ export const SupplyEmployeesSection: React.FC<Props> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label className="form-label">E-mail de Acesso *</label>
-                  <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                  <label className="form-label">E-mail (Opcional — pode entrar só com Nome + Senha)</label>
+                  <input
+                    type="email"
+                    className="input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Opcional"
+                    required={Boolean(editingUser)}
+                  />
                 </div>
                 <div>
                   <label className="form-label">Telefone / WhatsApp</label>
